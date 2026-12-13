@@ -14,6 +14,7 @@ body[data-theme=radar] { --panel: rgba(0, 18, 8, .95); --panel2: rgba(80, 255, 1
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/1.35 var(--font); user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
 canvas#map { position: fixed; inset: 0; touch-action: none; display: block; }
+canvas#gl { position: fixed; inset: 0; display: block; pointer-events: none; background: #0b2342; }
 .hidden { display: none !important; }
 button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; touch-action: manipulation; transition: transform .08s, background .15s; }
 button:active:not(:disabled) { transform: scale(.96); }
@@ -149,3 +150,4 @@ img.flag.sm { width: 18px; height: 12px; margin-right: 3px; }
 .cbox .cr.r b { color: #ff4d55; } .cbox .cr.b b { color: #4d9bff; }
 body.demo #cas { display: none; }
 @media (orientation: portrait) { #cas { top: 52px; } #log { top: 110px !important; } .cbox .cr { font-size: 13px; } }
+#topbar.observer #natSwatch { display: none; }

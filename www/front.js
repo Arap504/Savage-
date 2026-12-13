@@ -27,6 +27,14 @@
     CD: 134, KE: 24, TZ: 27, UG: 45, SS: 185, SO: 20, ZW: 29, MZ: 11, CM: 25, ML: 21, NE: 33, TD: 35, BF: 11, SN: 13, GH: 16, CI: 27, LB: 60, QA: 17,
     EC: 41, BO: 34, PY: 14, UY: 22, NZ: 9, PG: 4, HR: 15, BA: 10, AL: 7, MK: 8, SI: 7, SK: 16, LT: 23, LV: 7, EE: 7, MD: 5, IS: 1, GL: 1,
   };
+  // Ordu kalitesi (teçhizat, teknoloji, eğitim) — genel güç sıralamalarından yuvarlanmış çarpanlar
+  const QUALITY = {
+    US: 2.3, RU: 1.75, CN: 1.75, IN: 1.4, GB: 1.6, FR: 1.6, JP: 1.55, KR: 1.5, TR: 1.45, DE: 1.45, IT: 1.4, IL: 1.7, PK: 1.15, BR: 1.15, IR: 1.1,
+    EG: 1.1, UA: 1.25, SA: 1.3, AU: 1.45, ES: 1.35, PL: 1.35, GR: 1.25, CA: 1.4, TW: 1.35, SE: 1.45, NO: 1.4, NL: 1.4, FI: 1.4, DK: 1.35, CH: 1.35,
+    AT: 1.25, BE: 1.3, PT: 1.2, CZ: 1.2, HU: 1.15, RO: 1.1, AE: 1.35, QA: 1.25, KW: 1.15, SG: 1.4, NZ: 1.3, AZ: 1.05, KZ: 1.0, MX: 1.0, AR: 1.0,
+    ID: 1.0, VN: 1.0, TH: 1.05, DZ: 1.0, KP: 0.9, IQ: 0.9, SY: 0.85, AF: 0.7, SO: 0.6, SS: 0.6, CD: 0.65, ER: 0.7, YE: 0.7,
+  };
+  const qual = (nat) => QUALITY[nat.a2] || 0.9;
   // Büyük şehirler [ad, enlem, boylam] (başkentler veriden otomatik eklenir)
   const CITIES = [
     ['İstanbul', 41.01, 28.98], ['İzmir', 38.42, 27.14], ['Bursa', 40.19, 29.06], ['Antalya', 36.9, 30.7], ['Adana', 37.0, 35.32], ['Konya', 37.87, 32.48], ['Samsun', 41.29, 36.33],
@@ -90,7 +98,7 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
   const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
   if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
@@ -165,6 +173,7 @@
         d[o] = clamp(r, 0, 255); d[o + 1] = clamp(g, 0, 255); d[o + 2] = clamp(b, 0, 255); d[o + 3] = 255;
       }
     }
+    if (GL_ON) { glTerrain(d); terrainCv = cv; return; }
     // 2 kat çözünürlük: renkler çift doğrusal büyütülür, kıyı çizgisi yumuşatılmış maskeyle keskin tutulur
     const W2 = W * 2, H2 = H * 2, cv2 = document.createElement('canvas'); cv2.width = W2; cv2.height = H2;
     const c2 = cv2.getContext('2d'), img2 = c2.createImageData(W2, H2), d2 = img2.data;
@@ -200,6 +209,7 @@
   const relOf = (a, b) => G.rel[a * G.n + b];
   function setRel(a, b, v) { G.rel[a * G.n + b] = v; G.rel[b * G.n + a] = v; }
   const isP = (i) => i >= 0 && G && i === G.player;
+  const actor = () => (G.god ? UI.sel : G.observer ? -1 : G.player);
   const nm = (i) => (i >= 0 ? N[i].name : '—');
 
   function newState(o) {
@@ -229,7 +239,7 @@
       nat.money = 1000 + Math.round(nat.cells * 0.3);
     }
     G = {
-      seed: o.seed, difficulty: o.difficulty || 'normal', observer: !!o.observer, sandbox: !!o.sandbox, demo: !!o.demo,
+      seed: o.seed, difficulty: o.difficulty || 'normal', observer: !!o.observer, sandbox: !!o.sandbox, demo: !!o.demo, god: !!o.god,
       day: 0, dayFrac: 0, speed: o.demo ? 2 : 1, player: -1, phase: (o.observer || o.demo) ? 'play' : 'pick', over: false,
       n, rel: new Int8Array(n * n), truce: new Int16Array(n * n), op: new Float32Array(n * n), nbr: new Uint8Array(n * n),
       wars: [], frontT: 0, landCells: 0,
@@ -362,8 +372,8 @@
     const F = w.fa.length / 2;
     if (F === 0) { w.landT -= dd; if (w.landT <= 0) { w.landT = 3 + Math.random() * 4; tryLanding(w); } return; }
     const shA = F / Math.max(F, A.frontLen), shB = F / Math.max(F, B.frontLen);
-    const SA = A.troops * shA * A.morale * (w.shipsA.length ? 1.1 : 1) * (w.stA === 'def' ? 0.8 : 1);
-    const SB = B.troops * shB * B.morale * (w.shipsB.length ? 1.1 : 1) * (w.stB === 'def' ? 0.8 : 1);
+    const SA = A.troops * qual(A) * shA * A.morale * (w.shipsA.length ? 1.1 : 1) * (w.stA === 'def' ? 0.8 : 1);
+    const SB = B.troops * qual(B) * shB * B.morale * (w.shipsB.length ? 1.1 : 1) * (w.stB === 'def' ? 0.8 : 1);
     const rnd = 0.8 + Math.random() * 0.4;
     const gm = Math.sqrt((SA + 1) * (SB + 1)), rq = Math.pow((SA + 1) / (SB + 1), 0.35);
     let lossA = KILL * gm / rq * dd * rnd * (w.stA === 'def' ? 0.65 : 1) * (w.stB === 'def' ? 0.85 : 1);
@@ -489,7 +499,8 @@
       if (G.sandbox && isP(nat.id)) { nat.money = 999999; nat.mslCd = 0; }
       if (nat.mslCd > 0) nat.mslCd--;
       // seferberlik: savaşta yedekler katılır
-      if (atWar && nat.troops < nat.base * 1.6) nat.troops += nat.base * 0.004;
+      if (G.god) { if (!atWar && nat.troops < nat.base) nat.troops = Math.min(nat.base, nat.troops + nat.base * 0.003); }
+      else if (atWar && nat.troops < nat.base * 1.6) nat.troops += nat.base * 0.004;
       if (!atWar && nat.morale < 1) nat.morale = Math.min(1, nat.morale + 0.01);
       if (Math.abs(nat.cells - nat.labelCells) > Math.max(2, nat.labelCells * 0.03)) queueLabel(nat.id);
     }
@@ -518,11 +529,11 @@
     const aggr = nat.aggr * { easy: 0.6, normal: 1, hard: 1.4 }[G.difficulty];
     // asker alımı
     const spend = myWars.length ? nat.money * 0.6 : (nat.troops < nat.base ? nat.money * 0.3 : 0);
-    const sp = Math.min(spend, Math.max(0, (nat.base * 1.8 - nat.troops) / 20));
+    const sp = G.god ? 0 : Math.min(spend, Math.max(0, (nat.base * 1.8 - nat.troops) / 20));
     if (sp > 200) { nat.money -= sp; nat.troops += sp * 20; }
     // savaş kararı
     const grace = { easy: 60, normal: 30, hard: 15 }[G.difficulty];
-    if (!myWars.length && G.day > grace && Math.random() < 0.006 * aggr) {
+    if ((!G.god || settings.aiWars) && !myWars.length && G.day > grace && Math.random() < 0.006 * aggr) {
       const cands = [];
       for (let j = 0; j < n; j++) {
         if (j === nat.id || !N[j].alive || !G.nbr[nat.id * n + j] || relOf(nat.id, j) !== PEACE || G.truce[nat.id * n + j] > 0) continue;
@@ -536,7 +547,7 @@
       const mine = w.a === nat.id ? 'stA' : 'stB', tk = w.a === nat.id ? 'tgtA' : 'tgtB';
       if (w[tk] < 0) { const cc = N[other].capCell; w[tk] = cc >= 0 && owner[cc] === other ? cc : randomOwnCell(N[other]); }
       w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
-      if ((nat.troops < N[other].troops * 0.45 && dur > 15 && Math.random() < 0.2) || (dur > 120 && Math.random() < 0.05)) {
+      if ((!G.god || settings.aiWars) && (nat.troops < N[other].troops * 0.45 && dur > 15 && Math.random() < 0.2) || (dur > 120 && Math.random() < 0.05)) {
         if (isP(other) && !G.observer) queueOffer({ kind: 'peace', from: nat.id });
         else if (aiAcceptsPeace(other, nat.id)) makePeace(nat.id, other);
       }
@@ -564,7 +575,7 @@
   function launchMissile(o, targetCell) {
     const nat = N[o];
     if (nat.capCell < 0) return false;
-    if (!(G.sandbox && isP(o))) { if (nat.money < MISSILE_COST || nat.mslCd > 0) return false; nat.money -= MISSILE_COST; nat.mslCd = 25; }
+    if (!G.god && !(G.sandbox && isP(o))) { if (nat.money < MISSILE_COST || nat.mslCd > 0) return false; nat.money -= MISSILE_COST; nat.mslCd = 25; }
     let m = missiles.find((x) => !x.on); if (!m) { m = {}; missiles.push(m); }
     const sx = cellX(nat.capCell), sy = cellY(nat.capCell), tx = cellX(targetCell), ty = cellY(targetCell);
     Object.assign(m, { on: true, owner: o, sx, sy, tx, ty, t: 0, len: Math.max(1, Math.hypot(tx - sx, ty - sy)), cell: targetCell, x: sx, y: sy });
@@ -676,7 +687,7 @@
   function captureAround(x, y, me, en, w, side) {
     const key = side === 'A' ? 'progA' : 'progB';
     if (w[key] < 1) return false;
-    const R = 2.3, cx = x / CS - 0.5, cy = y / CS - 0.5;
+    const R = 1.7, cx = x / CS - 0.5, cy = y / CS - 0.5;
     capBuf.length = 0;
     for (let yy = Math.floor(cy - R); yy <= Math.ceil(cy + R); yy++) {
       if (yy < 0 || yy >= GH) continue;
@@ -710,7 +721,6 @@
         const nx = t.x + (dx / d) * step, ny = t.y + (dy / d) * step;
         const c = cellAt(nx, ny), oc = c >= 0 ? owner[c] : -1;
         if (oc === t.en) { captureAround(nx, ny, nat.id, t.en, w, side); if (owner[c] !== nat.id) continue; }
-        else if (oc === nat.id && (owner[cellAt(nx + t.dx * 2.5, ny + t.dy * 2.5)] === t.en)) captureAround(nx + t.dx * 2.5, ny + t.dy * 2.5, nat.id, t.en, w, side);
         t.x = nx; t.y = ny;
         continue;
       }
@@ -820,6 +830,7 @@
   // değişen hücreleri 4x4 hücrelik bloklar halinde topla; her kare bir kez yeniden hesaplanır
   const BS = 4, BW = Math.ceil(GW / BS), BH = Math.ceil(GH / BS), blockDirty = new Uint8Array(BW * BH), blockList = [];
   function paintCell(c) {
+    if (GL_ON) { glCell(c); return; }
     if (!ovOwn) return;
     const cx = c % GW, cy = (c / GW) | 0;
     const bx0 = Math.max(0, Math.floor((cx - 2) / BS)), bx1 = Math.min(BW - 1, Math.floor((cx + 2) / BS));
@@ -852,8 +863,12 @@
     }
     animList.length = j;
   }
-  function paintNation(id) { if (!ovOwn) return; const b = N[id].bbox; colorRect(b[0] * OR - OR, b[1] * OR - OR, (b[2] + 2) * OR, (b[3] + 2) * OR); }
+  function paintNation(id) { if (GL_ON) { needRender = true; return; } if (!ovOwn) return; const b = N[id].bbox; colorRect(b[0] * OR - OR, b[1] * OR - OR, (b[2] + 2) * OR, (b[3] + 2) * OR); }
   function paintAll() {
+    if (GL_ON) {
+      for (const c of animList) { animA[c] = 1; prevO[c] = -1; } animList.length = 0;
+      computeColors(); glPalette(); glAllCells(); needRender = true; return;
+    }
     if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = OW; ovCv.height = OH; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(OW, OH); ovBuf = new Uint32Array(ovImg.data.buffer); }
     if (!KER) buildKernel();
     if (!ovOrg) {
@@ -876,12 +891,173 @@
     for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
   }
   function flushOverlay() {
+    if (GL_ON) { glFlush(); return; }
     if (blockList.length) flushBlocks();
     if (!dirtyList.length) return;
     for (const t of dirtyList) { tileDirty[t] = 0; const x = (t % TW) * 128, y = ((t / TW) | 0) * 128; ovCtx.putImageData(ovImg, 0, 0, x, y, Math.min(128, OW - x), Math.min(128, OH - y)); }
     dirtyList.length = 0; needRender = true;
   }
 
+
+
+  // ---------- WebGL harita: her yakınlıkta pürüzsüz sınırlar ve kıyılar ----------
+  const glc = $('#gl');
+  let gl = null, glProg = null, glU = {}, glT = {}, glDPR = 1, glExtD = null;
+  const cellTex = new Uint8Array(GN * 4);
+  let cellRow0 = 1e9, cellRow1 = -1;
+  try { if (glc && settings.gfx !== '2d' && !/[?&]nogl/.test(location.search)) gl = glc.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false }); } catch (e) { gl = null; }
+  let GL_ON = !!gl && initGL();
+  if (!GL_ON && glc) glc.style.display = 'none';
+  function initGL() {
+    try {
+      glExtD = gl.getExtension('OES_standard_derivatives');
+      const vs = `attribute vec2 aP; uniform vec2 uView; varying vec2 vS; void main(){ vS = vec2((aP.x+1.0)*0.5*uView.x, (1.0-aP.y)*0.5*uView.y); gl_Position = vec4(aP,0.0,1.0); }`;
+      const score = (cand, cond) => `for (int i=0;i<9;i++){ float cand=${cand}[i]; if (${cond}) { float s=0.0; for (int j=0;j<9;j++){ s += (oid[j]==cand?wo[j]:0.0) + (pid[j]==cand?wp[j]:0.0); }
+          if (s>best){ if (cand!=bid){ sec=best; sid=bid; } best=s; bid=cand; } else if (s>sec && cand!=bid){ sec=s; sid=cand; } } }`;
+      const fs = `${glExtD ? '#extension GL_OES_standard_derivatives : enable\n' : ''}
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 vS;
+uniform vec3 uCam; uniform vec2 uOff; uniform vec2 uWorld; uniform vec2 uGrid;
+uniform sampler2D tLand; uniform sampler2D tWater; uniform sampler2D tCell; uniform sampler2D tPal;
+uniform float uAlpha, uAlphaOcc, uSel, uStyle, uPxW, uLineA, uWeakA; uniform vec3 uLine;
+${glExtD ? '#define FW(x) fwidth(x)' : '#define FW(x) (uPxW*0.7)'}
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
+void main(){
+  vec2 w = uCam.xy + (vS + uOff) / uCam.z;
+  vec3 bg = uStyle > 1.5 ? vec3(0.012,0.027,0.06) : vec3(0.043,0.137,0.259);
+  if (w.x < 0.0 || w.y < 0.0 || w.x > uWorld.x || w.y > uWorld.y) { gl_FragColor = vec4(bg,1.0); return; }
+  vec2 uv = w / uWorld;
+  vec4 wt = texture2D(tWater, uv);
+  vec3 lc = texture2D(tLand, uv).rgb;
+  float m = wt.a, fm = FW(m) * 0.75 + 0.0001;
+  float land = smoothstep(0.5 - fm, 0.5 + fm, m);
+  float dz = clamp(uCam.z * 0.15, 0.0, 1.0);
+  lc *= 1.0 + ((vnoise(w * 7.0) * 0.6 + vnoise(w * 23.0) * 0.4) - 0.5) * 0.16 * dz;
+  vec3 wc = wt.rgb * (1.0 + (vnoise(w * 2.5) - 0.5) * 0.08);
+  vec3 col = uStyle > 0.5 && uStyle < 1.5 ? mix(vec3(0.051,0.169,0.29), vec3(0.22,0.24,0.27), land) : mix(wc, lc, land);
+  if (uStyle > 1.5) col = mix(bg, col, 0.45);
+  vec2 p = w / ${CS.toFixed(1)} - 0.5, c0 = floor(p + 0.5);
+  float oid[9]; float pid[9]; float wo[9]; float wp[9]; float gid[9]; float wg[9];
+  float tot = 0.0, gtot = 0.0;
+  for (int j=0;j<9;j++){
+    float fj = float(j);
+    vec2 cc = c0 + vec2(mod(fj,3.0)-1.0, floor(fj/3.0)-1.0), d = cc - p;
+    float ww = max(0.0, 1.0 - dot(d,d) / 2.25); ww *= ww;
+    if (cc.x < 0.0 || cc.y < 0.0 || cc.x >= uGrid.x || cc.y >= uGrid.y) ww = 0.0;
+    vec4 t = texture2D(tCell, (cc + 0.5) / uGrid);
+    float own = floor(t.r*255.0+0.5), prv = floor(t.g*255.0+0.5), a = t.b, org = floor(t.a*255.0+0.5);
+    oid[j] = own; pid[j] = prv; wo[j] = own > 0.5 ? ww*a : 0.0; wp[j] = prv > 0.5 ? ww*(1.0-a) : 0.0;
+    gid[j] = org; wg[j] = org > 0.5 ? ww : 0.0;
+    tot += wo[j] + wp[j]; gtot += wg[j];
+  }
+  float best=0.0, bid=0.0, sec=0.0, sid=0.0, gb=0.0, gbid=0.0, gs=0.0, gsid=0.0;
+  bool same = true;
+  for (int j=0;j<9;j++){ if (oid[j] != oid[4] || (wp[j] > 0.0 && pid[j] != oid[4]) || gid[j] != gid[4]) same = false; }
+  if (same) { bid = oid[4]; best = tot; gbid = gid[4]; gb = gtot; }
+  else {
+  ${score('oid', 'cand > 0.5 && wo[i] > 0.0')}
+  ${score('pid', 'cand > 0.5 && wp[i] > 0.0')}
+  for (int i=0;i<9;i++){ float cand=gid[i]; if (cand > 0.5 && wg[i] > 0.0) { float s=0.0; for (int j=0;j<9;j++){ s += gid[j]==cand?wg[j]:0.0; }
+    if (s>gb){ if (cand!=gbid){ gs=gb; gsid=gbid; } gb=s; gbid=cand; } else if (s>gs && cand!=gbid){ gs=s; gsid=cand; } } }
+  }
+  if (bid > 0.5 && tot > 0.0) {
+    vec4 pc = texture2D(tPal, vec2((bid+0.5)/256.0, 0.25));
+    float home = floor(texture2D(tPal, vec2((bid+0.5)/256.0, 0.75)).r*255.0+0.5);
+    float al = abs(gbid - home) > 0.5 ? uAlphaOcc : uAlpha;
+    vec3 tc = pc.rgb;
+    if (abs(bid - uSel) < 0.5) { tc = mix(tc, vec3(1.0), 0.25); al = min(1.0, al + 0.16); }
+    col = mix(col, tc, al * land);
+    if (gsid > 0.5 && gtot > 0.0) { float gm = (gb - gs) / gtot, f = FW(gm) + 0.0001; col = mix(col, uLine, (1.0 - smoothstep(f*0.5, f*1.5, gm)) * uWeakA * land); }
+    if (sid > 0.5) { float mr = (best - sec) / tot, f = FW(mr) + 0.0001; col = mix(col, uLine, (1.0 - smoothstep(f*0.7, f*1.9, mr)) * uLineA * land); }
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+      const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+      glProg = gl.createProgram(); gl.attachShader(glProg, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(glProg);
+      if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(glProg));
+      gl.useProgram(glProg);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(glProg, 'aP'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      for (const u of ['uView', 'uCam', 'uOff', 'uWorld', 'uGrid', 'tLand', 'tWater', 'tCell', 'tPal', 'uAlpha', 'uAlphaOcc', 'uSel', 'uStyle', 'uPxW', 'uLineA', 'uWeakA', 'uLine']) glU[u] = gl.getUniformLocation(glProg, u);
+      ['tLand', 'tWater', 'tCell', 'tPal'].forEach((n, i) => { glT[n] = gl.createTexture(); gl.uniform1i(glU[n], i); });
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      return true;
+    } catch (e) { console.warn('WebGL kapalı:', e.message); gl = null; return false; }
+  }
+  function glTexture(name, w, h, data, linear) {
+    const unit = ['tLand', 'tWater', 'tCell', 'tPal'].indexOf(name);
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, glT[name]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    const f = linear ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  function glTerrain(d) {
+    const NN = W * H, land = new Uint8Array(d), water = new Uint8Array(d), has = new Uint8Array(NN);
+    for (let i = 0; i < NN; i++) {
+      if (pixC[i]) { has[i] = 1; water[i * 4] = 30; water[i * 4 + 1] = 78; water[i * 4 + 2] = 108; water[i * 4 + 3] = 255; }
+      else water[i * 4 + 3] = 0;
+    }
+    // kara renklerini denize doğru genişlet (kıyıda mavi sızmasın)
+    for (let pass = 0; pass < 4; pass++) {
+      const nh = has.slice();
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x; if (has[i]) continue;
+        let r = 0, g = 0, b = 0, n = 0;
+        for (const q of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (q >= 0 && has[q]) { r += land[q * 4]; g += land[q * 4 + 1]; b += land[q * 4 + 2]; n++; }
+        if (n) { land[i * 4] = r / n; land[i * 4 + 1] = g / n; land[i * 4 + 2] = b / n; nh[i] = 1; }
+      }
+      has.set(nh);
+    }
+    // kıyı maskesini yumuşat: basamaklar kaybolur, eşikte düzgün eğriler oluşur
+    let mk = new Float32Array(NN); for (let i = 0; i < NN; i++) mk[i] = pixC[i] ? 1 : 0;
+    const tmp = new Float32Array(NN);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; tmp[i] = (mk[x > 0 ? i - 1 : i] + 2 * mk[i] + mk[x < W - 1 ? i + 1 : i]) * 0.25; }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; mk[i] = (tmp[y > 0 ? i - W : i] + 2 * tmp[i] + tmp[y < H - 1 ? i + W : i]) * 0.25; }
+    }
+    for (let i = 0; i < NN; i++) water[i * 4 + 3] = Math.round(mk[i] * 255);
+    glTexture('tLand', W, H, land, true); glTexture('tWater', W, H, water, true);
+  }
+  function glCell(c) {
+    const o = owner[c], a = animA[c], k = c * 4;
+    cellTex[k] = o + 1; cellTex[k + 1] = (a < 1 ? prevO[c] : o) + 1; cellTex[k + 2] = Math.round(a * 255); cellTex[k + 3] = cellC[c] + 1;
+    const r = (c / GW) | 0; if (r < cellRow0) cellRow0 = r; if (r > cellRow1) cellRow1 = r;
+  }
+  function glAllCells() { for (let c = 0; c < GN; c++) glCell(c); glTexture('tCell', GW, GH, cellTex, false); cellRow0 = 1e9; cellRow1 = -1; }
+  function glFlush() {
+    if (cellRow1 < cellRow0) return;
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, glT.tCell);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, cellRow0, GW, cellRow1 - cellRow0 + 1, gl.RGBA, gl.UNSIGNED_BYTE, cellTex.subarray(cellRow0 * GW * 4, (cellRow1 + 1) * GW * 4));
+    cellRow0 = 1e9; cellRow1 = -1; needRender = true;
+  }
+  function glPalette() {
+    const pal = new Uint8Array(256 * 2 * 4);
+    N.forEach((nat, i) => { const c = natRGB[i], k = (i + 1) * 4; pal[k] = c[0]; pal[k + 1] = c[1]; pal[k + 2] = c[2]; pal[k + 3] = 255; pal[1024 + k] = nat.ci + 1; });
+    glTexture('tPal', 256, 2, pal, false);
+  }
+  let glBench = 0; const glBenchT = [], glPix = new Uint8Array(4);
+  function disableGL() {
+    console.warn('WebGL yavaş, 2B çizime geçildi');
+    GL_ON = false; glc.style.display = 'none';
+    terrainCv = null; ensureTerrain(); paintAll(); needRender = true;
+  }
+  function glRender(ox, oy) {
+    gl.viewport(0, 0, glc.width, glc.height);
+    const st = settings.style, sty = st === 'siyasi' ? 1 : st === 'gece' ? 2 : 0;
+    gl.uniform2f(glU.uView, VW, VH); gl.uniform3f(glU.uCam, cam.x, cam.y, cam.z); gl.uniform2f(glU.uOff, ox, oy);
+    gl.uniform2f(glU.uWorld, W, H); gl.uniform2f(glU.uGrid, GW, GH);
+    gl.uniform1f(glU.uAlpha, sty === 1 ? 1 : sty === 2 ? 0.59 : 0.44); gl.uniform1f(glU.uAlphaOcc, sty === 1 ? 1 : sty === 2 ? 0.7 : 0.56);
+    gl.uniform1f(glU.uSel, UI.sel + 1); gl.uniform1f(glU.uStyle, sty); gl.uniform1f(glU.uPxW, 1 / (cam.z * glDPR));
+    gl.uniform1f(glU.uLineA, sty === 1 ? 0.8 : 0.93); gl.uniform1f(glU.uWeakA, sty === 1 ? 0.3 : 0.42);
+    if (sty === 1) gl.uniform3f(glU.uLine, 0.12, 0.12, 0.12); else gl.uniform3f(glU.uLine, 1, 1, 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
 
   // ---------- kıvrımlı ülke adları ----------
   const labelQ = [];
@@ -949,11 +1125,12 @@
 
   // ---------- çizim ----------
   const cv = $('#map');
-  const ctx = cv.getContext('2d', { alpha: false, desynchronized: true });
+  const ctx = cv.getContext('2d', GL_ON ? { alpha: true } : { alpha: false, desynchronized: true });
   let DPR = 1, VW = 0, VH = 0;
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); VW = window.innerWidth; VH = window.innerHeight;
     cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR); cv.style.width = VW + 'px'; cv.style.height = VH + 'px';
+    if (GL_ON) { glDPR = Math.min(DPR, 1.25); glc.width = Math.round(VW * glDPR); glc.height = Math.round(VH * glDPR); glc.style.width = VW + 'px'; glc.style.height = VH + 'px'; }
     const keep = cam.z; fitCamera(true); cam.z = clamp(keep, cam.min, cam.max); clampCam(); needRender = true;
   }
   function fitCamera(limitsOnly) {
@@ -975,12 +1152,21 @@
 
   function render(time) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = settings.style === 'gece' ? '#03070f' : '#0b2342'; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (GL_ON) ctx.clearRect(0, 0, cv.width, cv.height);
+    else { ctx.fillStyle = settings.style === 'gece' ? '#03070f' : '#0b2342'; ctx.fillRect(0, 0, cv.width, cv.height); }
     if (!G || !terrainCv) return;
     const z = cam.z * DPR;
     let sx = 0, sy = 0; if (shake > 0) { sx = (Math.random() - 0.5) * shake * DPR; sy = (Math.random() - 0.5) * shake * DPR; }
     ctx.setTransform(z, 0, 0, z, -cam.x * z + sx, -cam.y * z + sy);
     ctx.imageSmoothingEnabled = true;
+    if (GL_ON) {
+      if (glBench < 8 && !/[?&]gl=force/.test(location.search) && settings.gfx !== 'webgl') {
+        const t0 = performance.now(); glRender(-sx / DPR, -sy / DPR); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, glPix);
+        glBenchT.push(performance.now() - t0);
+        if (++glBench === 8) { glBenchT.sort((a, b) => a - b); window.__glMs = glBenchT[4]; if (glBenchT[4] > 26) { disableGL(); return render(time); } }
+      } else glRender(-sx / DPR, -sy / DPR);
+    }
+    else {
     if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0, W, H); ctx.globalAlpha = 1; }
     else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
     else ctx.drawImage(terrainCv, 0, 0, W, H);
@@ -989,6 +1175,7 @@
       const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
       const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
       if (x1 > x0 && y1 > y0) ctx.drawImage(ovCv, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+    }
     }
     ctx.imageSmoothingEnabled = true;
     const cz = cam.z, cx = cam.x, cy = cam.y;
@@ -1054,7 +1241,7 @@
     // ordu sayıları
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lp = new Map();
-    const meP = G.player >= 0 && !G.observer ? G.player : -1, farOut = cz < cam.min * 2;
+    const meP = actor(), farOut = cz < cam.min * 2;
     for (const nat of N) {
       if (!nat.alive || !atWar[nat.id] || !nat.tokens.length) continue;
       if (farOut && (meP < 0 || (nat.id !== meP && relOf(nat.id, meP) !== WAR))) continue;
@@ -1094,10 +1281,10 @@
     for (const f of fx) { if (!f.on) continue; ctx.globalAlpha = f.life / f.max; ctx.fillStyle = f.c; const r = f.r * Math.max(2, cz * 1.5); ctx.fillRect(SX(f.x) - r / 2, SY(f.y) - r / 2, r, r); }
     ctx.globalAlpha = 1;
     // saldırı hedefleri
-    if (G.player >= 0 && !G.observer) {
-      const pulse = (time / 400) % 1;
+    if (actor() >= 0) {
+      const me = actor(), pulse = (time / 400) % 1;
       for (const w of G.wars) {
-        const tg = w.a === G.player ? w.tgtA : w.b === G.player ? w.tgtB : -1; if (tg < 0) continue;
+        const tg = w.a === me ? w.tgtA : w.b === me ? w.tgtB : -1; if (tg < 0) continue;
         const x = SX(cellX(tg)), y = SY(cellY(tg));
         ctx.strokeStyle = 'rgba(255,60,50,.95)'; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.arc(x, y, 10, 0, 6.283); ctx.moveTo(x - 16, y); ctx.lineTo(x - 5, y); ctx.moveTo(x + 5, y); ctx.lineTo(x + 16, y); ctx.moveTo(x, y - 16); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 16); ctx.stroke();
@@ -1109,6 +1296,7 @@
     if (UI.mode === 'missile' && UI.aim) { ctx.strokeStyle = '#ff4d3d'; ctx.lineWidth = 2; const x = UI.aim[0], y = UI.aim[1]; ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.283); ctx.moveTo(x - 20, y); ctx.lineTo(x + 20, y); ctx.moveTo(x, y - 20); ctx.lineTo(x, y + 20); ctx.stroke(); }
   }
   function sideColor(id) {
+    if (G.god && UI.sel >= 0) { if (id === UI.sel) return '#e8323c'; if (relOf(id, UI.sel) === WAR) return '#2f7cf6'; }
     if (G.player >= 0 && !G.observer) {
       if (id === G.player || relOf(id, G.player) === ALLY) return '#e8323c';
       if (relOf(id, G.player) === WAR) return '#2f7cf6';
@@ -1169,8 +1357,8 @@
       set('#stPower', num(me.troops)); set('#stProv', ((me.cells / G.landCells) * 100).toFixed(1) + '%');
       $('#topbar').classList.remove('observer');
     } else {
-      set('#natName', G.phase === 'pick' ? 'Ülke seç' : 'Gözlemci'); nf.classList.add('hidden');
-      set('#stMoney', '—'); set('#stIncome', ''); set('#stPower', '—'); set('#stProv', N.filter((x) => x.alive).length + ' ülke');
+      set('#natName', G.phase === 'pick' ? 'Ülke seç' : G.god ? '⚔️ Savaştır' : 'Gözlemci'); nf.classList.add('hidden');
+      set('#stMoney', '—'); set('#stIncome', ''); set('#stPower', '—'); set('#stProv', G.god ? G.wars.length + ' savaş · ' + N.filter((x) => x.alive).length + ' ülke' : N.filter((x) => x.alive).length + ' ülke');
       $('#topbar').classList.add('observer');
     }
     set('#stDate', dateStr());
@@ -1180,13 +1368,16 @@
     const el = $('#cas');
     if (!G || G.demo) { el.innerHTML = ''; return; }
     let ws = [];
-    if (G.player >= 0 && !G.observer) ws = G.wars.filter((w) => w.a === G.player || w.b === G.player);
+    const me = actor();
+    if (me >= 0) ws = G.wars.filter((w) => w.a === me || w.b === me);
+    if (!ws.length && G.god && G.wars.length) ws = [G.wars[G.wars.length - 1]];
+    else if (me >= 0) { }
     else if (G.wars.length) ws = [G.wars.slice().sort((x, y) => (N[y.a].troops + N[y.b].troops) - (N[x.a].troops + N[x.b].troops))[0]];
     if (!ws.length) { if (el.innerHTML) el.innerHTML = ''; return; }
     const side1 = new Map(), side2 = new Map();
     for (const w of ws) {
       let [s1, s2, c1, c2] = [w.a, w.b, w.casA, w.casB];
-      if (G.player >= 0 && !G.observer && w.b === G.player) [s1, s2, c1, c2] = [w.b, w.a, w.casB, w.casA];
+      if (me >= 0 && w.b === me) [s1, s2, c1, c2] = [w.b, w.a, w.casB, w.casA];
       side1.set(s1, (side1.get(s1) || 0) + c1); side2.set(s2, (side2.get(s2) || 0) + c2);
     }
     const box = (m, cls) => `<div class="cbox"><div class="ct">KAYIPLAR</div>${[...m].map(([id, v]) => `<div class="cr ${cls}">${flagTag(id, 'flag sm')}<b>${num(v)}</b></div>`).join('')}</div>`;
@@ -1206,7 +1397,7 @@
     const pct = ((nat.cells / G.landCells) * 100).toFixed(2);
     let h = `<div class="ph">${flagTag(o, 'flag big')}<div class="pt"><b>${esc(nat.name)}</b><small>Başkent: ${esc(nat.cap)}${nat.capLost ? ' (düştü)' : ''}${relTag(o)}</small></div><button class="x" data-act="close">✕</button></div>`;
     h += `<div class="units"><div><span>🪖</span><b>${num(nat.troops)}</b><small>Asker</small></div><div><span>🗺️</span><b>%${pct}</b><small>Toprak</small></div><div><span>🏙️</span><b>${nat.cities}</b><small>Şehir</small></div></div>`;
-    h += `<div class="pw">💀 Kayıp <b>${num(nat.cas)}</b> · 💰 <b>${G.sandbox && mine ? '∞' : num(nat.money)}</b> · Moral <b>%${Math.round(nat.morale * 100)}</b></div>`;
+    h += `<div class="pw">💀 Kayıp <b>${num(nat.cas)}</b>${G.god ? '' : ` · 💰 <b>${G.sandbox && mine ? '∞' : num(nat.money)}</b>`} · Moral <b>%${Math.round(nat.morale * 100)}</b></div>`;
     const wars = G.wars.filter((w) => w.a === o || w.b === o);
     if (wars.length) {
       h += '<div class="sec">Savaşlar</div>';
@@ -1217,7 +1408,20 @@
         h += `<button class="chip" data-act="focus" data-w="${wi}">🎯</button></div>`;
       }
     }
-    if (mine) {
+    if (G.god) {
+      h = h.replace(/<div class="sec">Savaşlar<\/div>[\s\S]*$/, '');
+      h += `<div class="pw">⚡ Ordu kalitesi <b>×${qual(nat).toFixed(2)}</b> · Savaş gücü <b>${num(nat.troops * qual(nat))}</b></div>`;
+      if (wars.length) {
+        h += '<div class="sec">Savaşlar</div>';
+        for (const w of wars) {
+          const en = w.a === o ? w.b : w.a, st = w.a === o ? w.stA : w.stB, wi = G.wars.indexOf(w);
+          h += `<div class="wrow">${flagTag(en, 'flag sm')}<span>${esc(N[en].name)}</span><button class="chip ${st === 'off' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="off">⚔️</button><button class="chip ${st === 'def' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="def">🛡️</button><button class="chip" data-act="gpeace" data-w="${wi}">🕊️</button><button class="chip" data-act="focus" data-w="${wi}">🎯</button></div>`;
+        }
+      }
+      h += `<div class="grid2"><button data-act="gwar" class="bad ${UI.mode === 'pickEnemy' ? 'on' : ''}">⚔️ Savaş Başlat<small>sonra rakibe dokun</small></button><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${wars.length ? '' : 'disabled'}>🚀 Füze<small>düşmana dokun</small></button></div>`;
+      h += `<div class="grid3"><button data-act="sb" data-d="t50">+50.000 🪖</button><button data-act="sb" data-d="t250">+250.000 🪖</button><button data-act="sb" data-d="half">½ Asker</button></div>`;
+      h += '<p class="tip">Savaş sırasında düşman toprağında bir yere dokun: bu ülkenin askerleri oraya yürür ve orayı alır 🎯</p>';
+    } else if (mine) {
       h += '<div class="sec">Ordu</div><div class="grid2">' + RECRUIT.map(([t, c], i) => `<button data-act="rec" data-i="${i}" ${!G.sandbox && nat.money < c ? 'disabled' : ''}>+${num(t)} 🪖<small>${G.sandbox ? 'ücretsiz' : num(c) + ' 💰'}</small></button>`).join('') + '</div>';
       h += `<div class="grid2"><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${!G.sandbox && (nat.money < MISSILE_COST || nat.mslCd > 0) ? 'disabled' : ''}>🚀 Füze<small>${nat.mslCd > 0 && !G.sandbox ? nat.mslCd + ' gün' : G.sandbox ? 'sınırsız' : num(MISSILE_COST) + ' 💰'}</small></button><button data-act="diplo">🤝 Diplomasi</button></div>`;
       h += '<p class="tip">Saldırmak için bir ülkeye dokun ve "Savaş İlan Et"e bas. Savaştayken düşman toprağında bir yere dokun: askerlerin oraya ilerler ve orayı alır 🎯</p>';
@@ -1229,7 +1433,7 @@
       if (r === ALLY) h += '<button data-act="dip" data-d="break" class="bad">💔 İttifakı Boz</button>';
       h += '</div>';
     }
-    if (G.sandbox && G.player >= 0) {
+    if (G.sandbox && G.player >= 0 && !G.god) {
       h += `<div class="sec">🏖️ Kum Havuzu</div><div class="grid3"><button data-act="sb" data-d="t50">+50.000 🪖</button><button data-act="sb" data-d="t250">+250.000 🪖</button><button data-act="sb" data-d="half">½ Asker</button></div><div class="grid2"><button data-act="sb" data-d="annex" ${mine ? 'disabled' : ''}>🏳️ İlhak Et</button><button data-act="sb" data-d="control" ${mine ? 'disabled' : ''}>🎖️ Bu Ülkeyi Yönet</button></div>`;
     }
     if (h !== UI.panelHTML) { el.innerHTML = h; UI.panelHTML = h; }
@@ -1242,7 +1446,9 @@
     if (act === 'close') select(-1);
     else if (act === 'rec') { const [t, c] = RECRUIT[+b.dataset.i], me = N[G.player]; if (G.sandbox || me.money >= c) { if (!G.sandbox) me.money -= c; me.troops += t; sfx('buy'); } }
     else if (act === 'missile') { UI.mode = UI.mode === 'missile' ? 'none' : 'missile'; hint(UI.mode === 'missile' ? '🚀 Savaşta olduğun bir ülkenin üzerine dokun' : null); }
-    else if (act === 'stance') { const w = G.wars[+b.dataset.w]; if (w) { if (w.a === G.player) w.stA = b.dataset.v; else w.stB = b.dataset.v; } }
+    else if (act === 'stance') { const w = G.wars[+b.dataset.w], me = G.god ? o : G.player; if (w) { if (w.a === me) w.stA = b.dataset.v; else w.stB = b.dataset.v; } }
+    else if (act === 'gwar') { UI.mode = UI.mode === 'pickEnemy' ? 'none' : 'pickEnemy'; hint(UI.mode === 'pickEnemy' ? `⚔️ ${nm(o)} kime saldırsın? Rakip ülkeye dokun` : null); }
+    else if (act === 'gpeace') { const w = G.wars[+b.dataset.w]; if (w) makePeace(w.a, w.b); }
     else if (act === 'focus') { const w = G.wars[+b.dataset.w]; if (w) focusWar(w); }
     else if (act === 'diplo') menuDiplo();
     else if (act === 'dip') playerDiplo(b.dataset.d, o);
@@ -1319,7 +1525,7 @@
   function optRow(label, key, items) { return `<div class="orow"><label>${label}</label><div class="opts">${items.map(([v, t]) => `<button class="opt ${String(newOpts[key]) === String(v) ? 'on' : ''}" data-act="opt" data-k="${key}" data-v="${v}">${t}</button>`).join('')}</div></div>`; }
   function menuMain() {
     const has = !!store.get(SAVE_KEY);
-    showModal(`<div class="title"><div class="logo">SAVAGE<span>FRONT</span></div><p>Modern Cephe</p></div><div class="menu">
+    showModal(`<div class="title"><div class="logo">SAVAGE<span>FRONT</span></div><p>Modern Cephe · İstediğin ülkeyi istediğinle savaştır</p></div><div class="menu">
       ${has ? '<button data-act="load" class="primary">▶ Devam Et</button>' : ''}
       <button data-act="new" class="${has ? '' : 'primary'}">⚔️ Yeni Oyun</button>
       <button data-act="settings">⚙️ Ayarlar</button>
@@ -1349,7 +1555,9 @@
     showModal(`<h2>Ayarlar</h2>
       ${row('Harita stili', 'style', Object.entries(STYLES))}
       ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
+      ${row('Ülkeler kendi savaş açsın', 'aiWars', [[false, 'Hayır'], [true, 'Evet']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
+      ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
       ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
       ${row('FPS göstergesi', 'fps', [[true, 'Açık'], [false, 'Kapalı']])}
       <div class="menu row"><button data-act="sback" class="primary">Tamam</button></div>`);
@@ -1358,7 +1566,7 @@
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
       <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
       <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
-      <p><b>Savaş:</b> Bir ülkeye dokun, "Savaş İlan Et"e bas. Kuvvet oranı cephenin hızını ve kayıpları belirler. <b>Hedef:</b> Savaştayken düşman toprağında istediğin yere dokun; askerlerin o noktaya doğru kol halinde ilerler ve orayı ele geçirir. Her savaş için ⚔️ Saldırı ya da 🛡️ Savunma duruşu seçebilirsin. Kara sınırı yoksa ordu deniz yoluyla çıkarma yapar.</p>
+      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver; 🕊️ ile barış yaptır. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke gerçeğe yakın asker sayısı ve ordu kalitesiyle (teçhizat, teknoloji) savaşır. Savaş gücü = asker × kalite.</p>
       <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
       <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
       <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>
@@ -1394,7 +1602,7 @@
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act; sfx('click');
     switch (act) {
-      case 'new': menuNew(); break;
+      case 'new': closeModal(); startGame({ mode: 'god', difficulty: 'normal', seed: (Math.random() * 1e6) | 0 }); break;
       case 'opt': newOpts[b.dataset.k] = b.dataset.v; menuNew(); break;
       case 'back': G && !G.demo ? menuGame() : menuMain(); break;
       case 'start': closeModal(); startGame(Object.assign({}, newOpts, { seed: (Math.random() * 1e6) | 0 })); break;
@@ -1412,6 +1620,7 @@
         settings[k] = v; saveSettings(); $('#fps').className = settings.fps ? '' : 'hidden';
         if (k === 'style') { document.body.dataset.theme = v === 'gece' ? 'gece' : 'klasik'; if (G) paintAll(); }
         if (k === 'density' && G) updateTokenTargets();
+        if (k === 'gfx') { autosave(); setTimeout(() => location.reload(), 150); }
         menuSettings(); break;
       }
       case 'home': closeModal(); startDemo(); break;
@@ -1454,7 +1663,7 @@
     const rle = []; let cur = owner[0], run = 0;
     for (let i = 0; i < GN; i++) { if (owner[i] === cur) run++; else { rle.push(cur, run); cur = owner[i]; run = 1; } } rle.push(cur, run);
     return JSON.stringify({
-      v: 2, seed: G.seed, difficulty: G.difficulty, observer: G.observer, sandbox: G.sandbox, day: G.day, speed: G.speed, player: G.player, phase: G.phase, rle,
+      v: 2, god: G.god, seed: G.seed, difficulty: G.difficulty, observer: G.observer, sandbox: G.sandbox, day: G.day, speed: G.speed, player: G.player, phase: G.phase, rle,
       rel: Array.from(G.rel), truce: Array.from(G.truce), op: Array.from(G.op, (x) => Math.round(x)),
       nations: N.map((x) => [Math.round(x.troops), Math.round(x.money), x.alive ? 1 : 0, Math.round(x.cas), x.morale, x.capLost ? 1 : 0, x.mslCd]),
       wars: G.wars.map((w) => [w.a, w.b, Math.round(w.casA), Math.round(w.casB), w.start, w.stA, w.stB]),
@@ -1467,7 +1676,7 @@
     showLoading(true);
     setTimeout(() => {
       ensureTerrain();
-      newState({ seed: d.seed, difficulty: d.difficulty, observer: d.observer, sandbox: d.sandbox });
+      newState({ seed: d.seed, difficulty: d.difficulty, observer: d.observer, sandbox: d.sandbox, god: d.god });
       let i = 0; for (let k = 0; k < d.rle.length; k += 2) { owner.fill(d.rle[k], i, i + d.rle[k + 1]); i += d.rle[k + 1]; }
       for (const nat of N) { nat.cells = 0; nat.bbox = [GW, GH, 0, 0]; }
       for (let c = 0; c < GN; c++) { const o = owner[c]; if (o < 0) continue; const nat = N[o]; nat.cells++; const x = c % GW, y = (c / GW) | 0, b = nat.bbox; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
@@ -1500,7 +1709,7 @@
     showLoading(false);
   }
   function startGame(o) {
-    o.observer = o.mode === 'observer' || !!o.observer; o.sandbox = o.mode === 'sandbox' || !!o.sandbox;
+    o.god = o.mode === 'god' || !!o.god; o.observer = o.god || o.mode === 'observer' || !!o.observer; o.sandbox = o.mode === 'sandbox' || !!o.sandbox;
     showLoading(true);
     setTimeout(() => {
       const t0 = performance.now();
@@ -1509,6 +1718,7 @@
       afterStart();
       window.__genMs = performance.now() - t0;
       if (G.phase === 'pick') pickHint();
+      else if (G.god) { addLog('⚔️ Bir ülkeye dokun → "Savaş Başlat" → rakip ülkeye dokun.', 'good'); hint('👆 Savaştırmak istediğin ülkeye dokun'); setTimeout(() => { if (UI.sel < 0 && UI.mode === 'none') hint(null); }, 6000); }
       else if (!G.demo) addLog('👁️ Gözlemci modu: ülkeler kendi kendine savaşıyor.', 'good');
       if (G.demo) seedDemoWars();
     }, 30);
@@ -1554,6 +1764,29 @@
     if (!G || UI.modal || G.demo) return;
     const c = cellAt(sx / cam.z + cam.x, sy / cam.z + cam.y), o = c >= 0 ? owner[c] : -1;
     if (G.phase === 'pick') { if (o >= 0) choosePlayer(o); return; }
+    if (G.god) {
+      const me = UI.sel;
+      if (UI.mode === 'pickEnemy') {
+        UI.mode = 'none'; hint(null); UI.dirtyPanel = true;
+        if (me < 0 || o < 0 || o === me) { toast('Başka bir ülkeye dokun.'); return; }
+        if (relOf(me, o) === WAR) { toast('Zaten savaştalar.'); return; }
+        setRel(me, o, PEACE); G.truce[me * G.n + o] = G.truce[o * G.n + me] = 0;
+        const w = declareWar(me, o, true);
+        if (w) { w.tgtA = c; sfx('alert'); rebuildFronts(); G.frontT = 0.25; N[me].forceRe = true; updateTokenTargets(); toast(`⚔️ ${nm(me)} → ${nm(o)} saldırısı başladı!`); }
+        return;
+      }
+      if (UI.mode === 'missile') {
+        UI.mode = 'none'; UI.aim = null; hint(null); UI.dirtyPanel = true;
+        if (me < 0 || o < 0 || relOf(me, o) !== WAR) { toast('Füze için savaşta olduğu bir ülkeye dokun.'); return; }
+        launchMissile(me, c); return;
+      }
+      if (me >= 0 && o >= 0 && relOf(me, o) === WAR) {
+        const w = findWar(me, o);
+        if (w) { if (w.a === me) { w.tgtA = c; w.stA = 'off'; } else { w.tgtB = c; w.stB = 'off'; } rebuildFronts(); G.frontT = 0.25; N[me].forceRe = true; updateTokenTargets(); toast(`🎯 ${nm(me)} askerleri oraya ilerliyor`); sfx('click'); }
+        needRender = true; return;
+      }
+      select(o === me ? -1 : o); return;
+    }
     if (UI.mode === 'missile') {
       UI.mode = 'none'; UI.aim = null; hint(null);
       if (o < 0 || o === G.player) { toast('Geçerli bir hedef seç.'); return; }
