@@ -506,18 +506,7 @@
     }
     for (let i = 0; i < n * n; i++) if (G.truce[i] > 0) G.truce[i]--;
     if (G.day % 2 === 0) computeNbrs();
-    // teslim olma
-    for (const w of G.wars.slice()) {
-      for (const [lo, wi] of [[w.b, w.a], [w.a, w.b]]) {
-        const L = N[lo];
-        if (!L.alive) continue;
-        if (L.troops < 300 || L.cells < Math.max(1, L.startCells * 0.06) || (L.capLost && L.troops < N[wi].troops * 0.05)) {
-          addLog(`🏳️ ${L.name} teslim oldu! ${N[wi].name} tüm topraklarını ilhak etti.`, isP(lo) ? 'bad' : isP(wi) ? 'good' : 'war', wi, lo);
-          annex(lo, wi);
-          break;
-        }
-      }
-    }
+    // teslim/ilhak yok: ülke ancak son toprağını kaybedince yok olur
     for (const nat of N) if (nat.alive && !isP(nat.id) && (G.day + nat.id) % 2 === 0) ai(nat);
     updateTokenTargets();
     checkEnd();
@@ -547,10 +536,6 @@
       const mine = w.a === nat.id ? 'stA' : 'stB', tk = w.a === nat.id ? 'tgtA' : 'tgtB';
       if (w[tk] < 0) { const cc = N[other].capCell; w[tk] = cc >= 0 && owner[cc] === other ? cc : randomOwnCell(N[other]); }
       w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
-      if ((!G.god || settings.aiWars) && (nat.troops < N[other].troops * 0.45 && dur > 15 && Math.random() < 0.2) || (dur > 120 && Math.random() < 0.05)) {
-        if (isP(other) && !G.observer) queueOffer({ kind: 'peace', from: nat.id });
-        else if (aiAcceptsPeace(other, nat.id)) makePeace(nat.id, other);
-      }
       if (nat.mslCd === 0 && nat.money > 1500 && Math.random() < 0.06) {
         const list = w.a === nat.id ? w.fa : w.fb;
         if (list.length) { const k = ((Math.random() * list.length) / 2 | 0) * 2; launchMissile(nat.id, list[k + 1]); }
@@ -867,7 +852,7 @@
   function paintAll() {
     if (GL_ON) {
       for (const c of animList) { animA[c] = 1; prevO[c] = -1; } animList.length = 0;
-      computeColors(); glPalette(); glAllCells(); needRender = true; return;
+      computeColors(); glPalette(); glAllCells(); mapDirty = true; needRender = true; return;
     }
     if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = OW; ovCv.height = OH; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(OW, OH); ovBuf = new Uint32Array(ovImg.data.buffer); }
     if (!KER) buildKernel();
@@ -888,10 +873,11 @@
     computeColors();
     voteRect(owner, ovOwn, 0, 0, OW - 1, OH - 1);
     colorRect(0, 0, OW - 1, OH - 1);
-    for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
+    for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); mapDirty = true; needRender = true;
   }
   function flushOverlay() {
-    if (GL_ON) { glFlush(); return; }
+    if (GL_ON) { if (cellRow1 >= cellRow0) { glFlush(); mapDirty = true; } return; }
+    if (blockList.length || dirtyList.length) mapDirty = true;
     if (blockList.length) flushBlocks();
     if (!dirtyList.length) return;
     for (const t of dirtyList) { tileDirty[t] = 0; const x = (t % TW) * 128, y = ((t / TW) | 0) * 128; ovCtx.putImageData(ovImg, 0, 0, x, y, Math.min(128, OW - x), Math.min(128, OH - y)); }
@@ -937,7 +923,11 @@ void main(){
   float m = wt.a, fm = FW(m) * 0.75 + 0.0001;
   float land = smoothstep(0.5 - fm, 0.5 + fm, m);
   float dz = clamp(uCam.z * 0.15, 0.0, 1.0);
-  lc *= 1.0 + ((vnoise(w * 7.0) * 0.6 + vnoise(w * 23.0) * 0.4) - 0.5) * 0.16 * dz;
+  float dz2 = clamp(uCam.z * 0.06, 0.0, 1.0);
+  float dz3 = clamp(uCam.z * 0.025, 0.0, 1.0);
+  float det = vnoise(w * 7.0) * 0.4 + vnoise(w * 23.0) * 0.3 + vnoise(w * 71.0) * 0.2 * dz2 + vnoise(w * 190.0) * 0.1 * dz3;
+  float rel = vnoise(w * 11.0 + 3.1) - vnoise(w * 11.0 + vec2(3.4, 3.4));
+  lc *= 1.0 + (det - 0.5) * 0.22 * dz + rel * 0.12 * dz2;
   vec3 wc = wt.rgb * (1.0 + (vnoise(w * 2.5) - 0.5) * 0.08);
   vec3 col = uStyle > 0.5 && uStyle < 1.5 ? mix(vec3(0.051,0.169,0.29), vec3(0.22,0.24,0.27), land) : mix(wc, lc, land);
   if (uStyle > 1.5) col = mix(bg, col, 0.45);
@@ -1044,7 +1034,7 @@ void main(){
   let glBench = 0; const glBenchT = [], glPix = new Uint8Array(4);
   function disableGL() {
     console.warn('WebGL yavaş, 2B çizime geçildi');
-    GL_ON = false; glc.style.display = 'none';
+    GL_ON = false; glc.style.display = 'none'; bcv.style.display = 'block'; resize();
     terrainCv = null; ensureTerrain(); paintAll(); needRender = true;
   }
   function glRender(ox, oy) {
@@ -1108,7 +1098,7 @@ void main(){
     for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
     x0 -= fs; y0 -= fs; x1 += fs; y1 += fs;
     const bw = x1 - x0, bh = y1 - y0;
-    const S = clamp(2400 / Math.max(bw, bh), 1, 12);
+    const S = Math.max(0.5, Math.min(clamp(170 / fs, 1, 10), 1600 / Math.max(bw, bh)));
     const cv = document.createElement('canvas'); cv.width = Math.ceil(bw * S); cv.height = Math.ceil(bh * S);
     const x = cv.getContext('2d');
     x.font = `900 ${fs * S}px Georgia, "Times New Roman", "Noto Serif", serif`;
@@ -1130,12 +1120,14 @@ void main(){
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); VW = window.innerWidth; VH = window.innerHeight;
     cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR); cv.style.width = VW + 'px'; cv.style.height = VH + 'px';
-    if (GL_ON) { glDPR = Math.min(DPR, 1.25); glc.width = Math.round(VW * glDPR); glc.height = Math.round(VH * glDPR); glc.style.width = VW + 'px'; glc.style.height = VH + 'px'; }
+    if (typeof bcv !== 'undefined' && !GL_ON) { bcv.width = Math.round(VW * DPR); bcv.height = Math.round(VH * DPR); bcv.style.width = VW + 'px'; bcv.style.height = VH + 'px'; }
+    mapDirty = true;
+    if (GL_ON) { glDPR = DPR; glc.width = Math.round(VW * glDPR); glc.height = Math.round(VH * glDPR); glc.style.width = VW + 'px'; glc.style.height = VH + 'px'; }
     const keep = cam.z; fitCamera(true); cam.z = clamp(keep, cam.min, cam.max); clampCam(); needRender = true;
   }
   function fitCamera(limitsOnly) {
     const z = Math.max(VW / W, (VH - 48) / H) * 1.0;
-    cam.min = Math.min(VW / W, VH / H) * 0.95; cam.max = z * 26;
+    cam.min = Math.min(VW / W, VH / H) * 0.95; cam.max = z * 16;
     if (limitsOnly) return;
     cam.z = z; cam.x = W / 2 - VW / 2 / z; cam.y = H / 2 - (VH + 48) / 2 / z; clampCam(); needRender = true;
   }
@@ -1152,32 +1144,45 @@ void main(){
 
   function render(time) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (GL_ON) ctx.clearRect(0, 0, cv.width, cv.height);
-    else { ctx.fillStyle = settings.style === 'gece' ? '#03070f' : '#0b2342'; ctx.fillRect(0, 0, cv.width, cv.height); }
+    ctx.clearRect(0, 0, cv.width, cv.height);
     if (!G || !terrainCv) return;
     const z = cam.z * DPR;
     let sx = 0, sy = 0; if (shake > 0) { sx = (Math.random() - 0.5) * shake * DPR; sy = (Math.random() - 0.5) * shake * DPR; }
+    // harita katmanı yalnızca kamera ya da toprak değişince yeniden çizilir
+    const key = cam.x + ',' + cam.y + ',' + cam.z + ',' + sx + ',' + sy + ',' + VW + ',' + VH + ',' + UI.sel + ',' + settings.style;
+    if (key !== mapKey || mapDirty) { mapKey = key; mapDirty = false; drawMap(sx, sy, z, time); if (!G) return; }
     ctx.setTransform(z, 0, 0, z, -cam.x * z + sx, -cam.y * z + sy);
     ctx.imageSmoothingEnabled = true;
+    labelsEtc(time, sx, sy);
+  }
+  let mapKey = '', mapDirty = true, lastFlush = 0;
+  const bcv = document.createElement('canvas'); bcv.id = 'base';
+  cv.parentNode.insertBefore(bcv, cv);
+  const bctx = bcv.getContext('2d', { alpha: false });
+  if (GL_ON) bcv.style.display = 'none';
+  function drawMap(sx, sy, z, time) {
     if (GL_ON) {
       if (glBench < 8 && !/[?&]gl=force/.test(location.search) && settings.gfx !== 'webgl') {
         const t0 = performance.now(); glRender(-sx / DPR, -sy / DPR); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, glPix);
         glBenchT.push(performance.now() - t0);
-        if (++glBench === 8) { glBenchT.sort((a, b) => a - b); window.__glMs = glBenchT[4]; if (glBenchT[4] > 26) { disableGL(); return render(time); } }
+        if (++glBench === 8) { glBenchT.sort((a, b) => a - b); window.__glMs = glBenchT[4]; if (glBenchT[4] > 22) { disableGL(); drawMap(sx, sy, z, time); } }
       } else glRender(-sx / DPR, -sy / DPR);
+      return;
     }
-    else {
-    if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0, W, H); ctx.globalAlpha = 1; }
-    else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
-    else ctx.drawImage(terrainCv, 0, 0, W, H);
-    ctx.imageSmoothingEnabled = cam.z * DPR * CS / OR > 1.05; ctx.imageSmoothingQuality = 'high';
-    {
-      const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
-      const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
-      if (x1 > x0 && y1 > y0) ctx.drawImage(ovCv, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
-    }
-    }
-    ctx.imageSmoothingEnabled = true;
+    const c = bctx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = settings.style === 'gece' ? '#03070f' : '#0b2342'; c.fillRect(0, 0, bcv.width, bcv.height);
+    c.setTransform(z, 0, 0, z, -cam.x * z + sx, -cam.y * z + sy);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low';
+    if (settings.style === 'gece') { c.globalAlpha = 0.45; c.drawImage(terrainCv, 0, 0, W, H); c.globalAlpha = 1; }
+    else if (settings.style === 'siyasi') { c.fillStyle = '#0d2b4a'; c.fillRect(0, 0, W, H); }
+    else c.drawImage(terrainCv, 0, 0, W, H);
+    c.imageSmoothingEnabled = cam.z * DPR * CS / OR > 1.05;
+    const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
+    const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
+    if (x1 > x0 && y1 > y0) c.drawImage(ovCv, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+  }
+  function labelsEtc(time, sx, sy) {
     const cz = cam.z, cx = cam.x, cy = cam.y;
     const vx0 = cx, vy0 = cy, vx1 = cx + VW / cz, vy1 = cy + VH / cz;
     // ülke adları
@@ -1317,7 +1322,7 @@ void main(){
         G.dayFrac += dd;
         if (G.dayFrac >= 1) { G.dayFrac -= 1; daily(); if (G.dayFrac > 1) G.dayFrac = 0; }
         G.frontT -= dd;
-        if (G.frontT <= 0) { G.frontT = 0.25; rebuildFronts(); }
+        if (G.frontT <= 0) { G.frontT = 0.5; rebuildFronts(); }
         for (const w of G.wars.slice()) warTick(w, dd);
         updateMissiles(dd);
         for (const c of cities) if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2);
@@ -1334,7 +1339,7 @@ void main(){
         if (camAnim.t >= 1) camAnim.on = false; needRender = true;
       }
       if (G.phase === 'play') stepAnim(dt);
-      flushOverlay();
+      if (now - lastFlush > 70 || camAnim.on || pointers.size) { lastFlush = now; flushOverlay(); }
       if (needRender) { render(now); needRender = false; }
       if (UI.dirtyTop && now - UI.topT > 250) { UI.topT = now; renderTop(); renderCas(); }
       if (UI.dirtyPanel && now - UI.panelT > 400) { UI.panelT = now; renderPanel(); }
@@ -1415,7 +1420,7 @@ void main(){
         h += '<div class="sec">Savaşlar</div>';
         for (const w of wars) {
           const en = w.a === o ? w.b : w.a, st = w.a === o ? w.stA : w.stB, wi = G.wars.indexOf(w);
-          h += `<div class="wrow">${flagTag(en, 'flag sm')}<span>${esc(N[en].name)}</span><button class="chip ${st === 'off' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="off">⚔️</button><button class="chip ${st === 'def' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="def">🛡️</button><button class="chip" data-act="gpeace" data-w="${wi}">🕊️</button><button class="chip" data-act="focus" data-w="${wi}">🎯</button></div>`;
+          h += `<div class="wrow">${flagTag(en, 'flag sm')}<span>${esc(N[en].name)}</span><button class="chip ${st === 'off' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="off">⚔️</button><button class="chip ${st === 'def' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="def">🛡️</button><button class="chip" data-act="focus" data-w="${wi}">🎯</button></div>`;
         }
       }
       h += `<div class="grid2"><button data-act="gwar" class="bad ${UI.mode === 'pickEnemy' ? 'on' : ''}">⚔️ Savaş Başlat<small>sonra rakibe dokun</small></button><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${wars.length ? '' : 'disabled'}>🚀 Füze<small>düşmana dokun</small></button></div>`;
@@ -1566,7 +1571,7 @@ void main(){
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
       <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
       <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
-      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver; 🕊️ ile barış yaptır. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke gerçeğe yakın asker sayısı ve ordu kalitesiyle (teçhizat, teknoloji) savaşır. Savaş gücü = asker × kalite.</p>
+      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Barış ve ilhak yok: savaş, bir taraf son toprağını kaybedip haritadan silinene kadar sürer. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke gerçeğe yakın asker sayısı ve ordu kalitesiyle (teçhizat, teknoloji) savaşır. Savaş gücü = asker × kalite.</p>
       <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
       <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
       <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>

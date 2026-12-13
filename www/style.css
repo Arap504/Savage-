@@ -151,3 +151,4 @@ img.flag.sm { width: 18px; height: 12px; margin-right: 3px; }
 body.demo #cas { display: none; }
 @media (orientation: portrait) { #cas { top: 52px; } #log { top: 110px !important; } .cbox .cr { font-size: 13px; } }
 #topbar.observer #natSwatch { display: none; }
+canvas#base { position: fixed; inset: 0; display: block; pointer-events: none; }
