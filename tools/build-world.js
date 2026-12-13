@@ -141,6 +141,18 @@ console.log('ülke:', finalC.length, 'ızgara:', W + 'x' + H, 'rle:', rle.length
     return cv.toDataURL('image/png');
   }, { svgs, FW, FH, COLS });
   fs.writeFileSync(path.join(__dirname, '..', 'www', 'flags-data.js'), '/* flag-icons (MIT) bayraklarından üretildi — tools/build-world.js */\nwindow.FLAGS_PNG=' + JSON.stringify(data) + ';\n');
+  // yüksek çözünürlüklü atlas (harita boyaması için): 4096x2048, 16 sütun, 256x186 hücre
+  const hi = await pg.evaluate(async ({ svgs }) => {
+    const cv = document.createElement('canvas'); cv.width = 4096; cv.height = 2048;
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, 4096, 2048);
+    for (let i = 0; i < svgs.length; i++) {
+      if (!svgs[i]) continue;
+      const im = new Image(); im.src = svgs[i]; await im.decode().catch(() => { });
+      ctx.drawImage(im, (i % 16) * 256, Math.floor(i / 16) * 186, 256, 186);
+    }
+    return cv.toDataURL('image/webp', 0.9);
+  }, { svgs });
+  fs.writeFileSync(path.join(__dirname, '..', 'www', 'flags-hi.js'), '/* flag-icons (MIT) bayraklarından üretildi — yüksek çözünürlük (4096x2048, 256x186 hücre) */\nwindow.FLAGS_HI=' + JSON.stringify(hi) + ';\n');
   console.log('flags-data.js yazıldı, eksik bayrak:', finalC.filter((c, i) => !svgs[i]).map((c) => c.a2).join(',') || 'yok');
   await b.close();
 })();

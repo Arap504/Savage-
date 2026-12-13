@@ -784,16 +784,22 @@
   flagImg.onload = () => { flagReady = true; if (G) buildFlags(); };
   flagImg.src = window.FLAGS_PNG || '';
   let flagPix = [], flagPalDirty = false;
+  // yüksek çözünürlüklü bayrak atlası (16 sütun, 256x186 hücre, 4096x2048)
+  const FHW = 256, FHH = 186, FPW = 96, FPH = 70;
+  const flagHi = new Image(); let flagHiReady = false;
+  flagHi.onload = () => { flagHiReady = true; if (G) buildFlags(); };
+  flagHi.src = window.FLAGS_HI || '';
   function flagRecolor(nat) {
     if (GL_ON || !ovOwn || settings.natFlags !== 'ulke') return;
     const b = nat.bbox; colorRect(b[0] * OR - 2, b[1] * OR - 2, (b[2] + 1) * OR + 2, (b[3] + 1) * OR + 2);
   }
   function buildFlags() {
-    flagPix = N.map((nat) => {
-      if (!flagReady) return null;
-      const c = document.createElement('canvas'); c.width = 48; c.height = 32; const x = c.getContext('2d');
-      x.drawImage(flagImg, (nat.ci % 16) * 48, Math.floor(nat.ci / 16) * 32, 48, 32, 0, 0, 48, 32);
-      try { return new Uint32Array(x.getImageData(0, 0, 48, 32).data.buffer.slice(0)); } catch (e) { return null; }
+    flagPix = GL_ON ? [] : N.map((nat) => {
+      if (!flagHiReady) return null;
+      const c = document.createElement('canvas'); c.width = FPW; c.height = FPH; const x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(flagHi, (nat.ci % 16) * FHW, Math.floor(nat.ci / 16) * FHH, FHW, FHH, 0, 0, FPW, FPH);
+      try { return new Uint32Array(x.getImageData(0, 0, FPW, FPH).data.buffer.slice(0)); } catch (e) { return null; }
     });
     if (GL_ON) glFlagTex(); else if (G && settings.natFlags === 'ulke') paintAll();
     flagCv = N.map((nat) => {
@@ -884,7 +890,7 @@
         const occ = g !== N[o].ci;
         if (flagOn) { const fr = N[o].fr, fp = flagPix[o]; if (fr && fp) {
           const fx = clamp(((x + 0.5) * CS / OR - fr[0]) / fr[2], 0, 0.999), fy = clamp(((y + 0.5) * CS / OR - fr[1]) / fr[3], 0, 0.999);
-          ovBuf[i] = (fp[((fy * 0.88 + 0.06) * 32 | 0) * 48 + ((fx * 0.92 + 0.04) * 48 | 0)] & 0xffffff | (o === sel ? 0xf5000000 : 0xd6000000)) >>> 0; continue; } }
+          ovBuf[i] = (fp[((fy * 0.98 + 0.01) * FPH | 0) * FPW + ((fx * 0.98 + 0.01) * FPW | 0)] & 0xffffff | (o === sel ? 0xf5000000 : 0xd6000000)) >>> 0; continue; } }
         ovBuf[i] = o === sel ? (occ ? colSelOcc[o] : colSel[o]) : (occ ? colOcc[o] : colBase[o]);
       }
     }
@@ -1045,7 +1051,7 @@ void main(){
       if (rs.x > 0.5 && home > 0.5) {
         vec2 fp = clamp((w - ro) / rs, 0.0, 1.0);
         float ci = home - 1.0; vec2 fc = vec2(mod(ci, uFlagGrid.x), floor(ci / uFlagGrid.x));
-        tc = texture2D(tFlag, (fc + vec2(0.04, 0.06) + fp * vec2(0.92, 0.88)) / uFlagGrid).rgb; al = 0.84;
+        tc = texture2D(tFlag, (fc + 0.012 + fp * 0.976) / uFlagGrid).rgb; al = 0.86;
       }
     }
     if (abs(bid - uSel) < 0.5) { tc = mix(tc, vec3(1.0), 0.25); al = min(1.0, al + 0.16); }
@@ -1126,11 +1132,14 @@ void main(){
   }
   let flagTexOK = false;
   function glFlagTex() {
-    if (!GL_ON || !flagReady || !flagImg.width) return;
+    if (!GL_ON || !flagHiReady || !flagHi.width || flagTexOK) return;
     try {
+      let src = flagHi;
+      if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) { const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(flagHi, 0, 0, 2048, 1024); src = c; }
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, glT.tFlag);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, flagImg);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       flagTexOK = true; mapDirty = true;
     } catch (e) { flagTexOK = false; }
@@ -1147,7 +1156,7 @@ void main(){
   function disableGL() {
     console.warn('WebGL yavaş, 2B çizime geçildi');
     GL_ON = false; glc.style.display = 'none'; bcv.style.display = 'block'; resize();
-    terrainCv = null; ensureTerrain(); paintAll(); needRender = true;
+    terrainCv = null; ensureTerrain(); buildFlags(); paintAll(); needRender = true;
   }
   function glRender(ox, oy) {
     gl.viewport(0, 0, glc.width, glc.height);
@@ -1155,7 +1164,7 @@ void main(){
     gl.uniform2f(glU.uView, VW, VH); gl.uniform3f(glU.uCam, cam.x, cam.y, cam.z); gl.uniform2f(glU.uOff, ox, oy);
     gl.uniform2f(glU.uWorld, W, H); gl.uniform2f(glU.uGrid, GW, GH);
     gl.uniform1f(glU.uAlpha, sty === 1 ? 1 : sty === 2 ? 0.59 : 0.44); gl.uniform1f(glU.uAlphaOcc, sty === 1 ? 1 : sty === 2 ? 0.7 : 0.56);
-    gl.uniform1f(glU.uFlags, flagTexOK && settings.natFlags === 'ulke' ? 1 : 0); gl.uniform2f(glU.uFlagGrid, 16, Math.max(1, Math.round(flagImg.height / 32)));
+    gl.uniform1f(glU.uFlags, flagTexOK && settings.natFlags === 'ulke' ? 1 : 0); gl.uniform2f(glU.uFlagGrid, 16, 2048 / 186);
     gl.uniform1f(glU.uSel, UI.sel + 1); gl.uniform1f(glU.uStyle, sty); gl.uniform1f(glU.uPxW, 1 / (cam.z * glDPR));
     gl.uniform1f(glU.uLineA, sty === 1 ? 0.8 : 0.93); gl.uniform1f(glU.uWeakA, sty === 1 ? 0.3 : 0.42);
     if (sty === 1) gl.uniform3f(glU.uLine, 0.12, 0.12, 0.12); else gl.uniform3f(glU.uLine, 1, 1, 1);
@@ -1177,7 +1186,11 @@ void main(){
     const n = xs.length;
     { const sx = xs.slice().sort((a, b) => a - b), sy = ys.slice().sort((a, b) => a - b), q = (A, f) => A[Math.min(A.length - 1, Math.floor(A.length * f))];
       const fx0 = q(sx, 0.02) - CS, fx1 = q(sx, 0.98) + CS, fy0 = q(sy, 0.02) - CS, fy1 = q(sy, 0.98) + CS;
-      nat.frT = [fx0, fy0, Math.max(2, fx1 - fx0), Math.max(2, fy1 - fy0)];
+      // bayrak oranı en fazla 1,6 kat esnetilir, kalan kısım taşar (amblemler bozulmasın)
+      const bw0 = Math.max(2, fx1 - fx0), bh0 = Math.max(2, fy1 - fy0), FA = FHW / FHH;
+      const fa = FA * clamp(bw0 / bh0 / FA, 1 / 1.6, 1.6);
+      let rw = bw0, rh = bw0 / fa; if (rh < bh0) { rh = bh0; rw = bh0 * fa; }
+      nat.frT = [(fx0 + fx1) / 2 - rw / 2, (fy0 + fy1) / 2 - rh / 2, rw, rh];
       if (!nat.fr) { nat.fr = nat.frT.slice(); flagPalDirty = true; }
       if (!GL_ON) { nat.fr = nat.frT.slice(); flagRecolor(nat); } }
     let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; } mx /= n; my /= n;
