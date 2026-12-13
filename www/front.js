@@ -128,7 +128,7 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, missiles: 'az', natFlags: 'normal', gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, missiles: 'az', natFlags: 'ulke', gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
   const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
   if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
@@ -783,7 +783,19 @@
   const flagImg = new Image();
   flagImg.onload = () => { flagReady = true; if (G) buildFlags(); };
   flagImg.src = window.FLAGS_PNG || '';
+  let flagPix = [], flagPalDirty = false;
+  function flagRecolor(nat) {
+    if (GL_ON || !ovOwn || settings.natFlags !== 'ulke') return;
+    const b = nat.bbox; colorRect(b[0] * OR - 2, b[1] * OR - 2, (b[2] + 1) * OR + 2, (b[3] + 1) * OR + 2);
+  }
   function buildFlags() {
+    flagPix = N.map((nat) => {
+      if (!flagReady) return null;
+      const c = document.createElement('canvas'); c.width = 48; c.height = 32; const x = c.getContext('2d');
+      x.drawImage(flagImg, (nat.ci % 16) * 48, Math.floor(nat.ci / 16) * 32, 48, 32, 0, 0, 48, 32);
+      try { return new Uint32Array(x.getImageData(0, 0, 48, 32).data.buffer.slice(0)); } catch (e) { return null; }
+    });
+    if (GL_ON) glFlagTex(); else if (G && settings.natFlags === 'ulke') paintAll();
     flagCv = N.map((nat) => {
       const c = document.createElement('canvas'); c.width = 48; c.height = 32;
       const x = c.getContext('2d');
@@ -859,7 +871,7 @@
     const pol = settings.style === 'siyasi';
     const lineStrong = pol ? pack(30, 30, 30, 210) : pack(255, 255, 255, 235);
     const lineWeak = pol ? pack(30, 30, 30, 90) : pack(255, 255, 255, 115);
-    const sel = UI.sel;
+    const sel = UI.sel, flagOn = settings.natFlags === 'ulke';
     for (let y = y0; y <= y1; y++) {
       let i = y * OW + x0;
       for (let x = x0; x <= x1; x++, i++) {
@@ -870,6 +882,9 @@
         const g = ovOrg[i], gr = x < OW - 1 ? ovOrg[i + 1] : -1, gb = y < OH - 1 ? ovOrg[i + OW] : -1;
         if ((gr >= 0 && gr !== g) || (gb >= 0 && gb !== g)) { ovBuf[i] = lineWeak; continue; }
         const occ = g !== N[o].ci;
+        if (flagOn) { const fr = N[o].fr, fp = flagPix[o]; if (fr && fp) {
+          const fx = clamp(((x + 0.5) * CS / OR - fr[0]) / fr[2], 0, 0.999), fy = clamp(((y + 0.5) * CS / OR - fr[1]) / fr[3], 0, 0.999);
+          ovBuf[i] = (fp[((fy * 0.88 + 0.06) * 32 | 0) * 48 + ((fx * 0.92 + 0.04) * 48 | 0)] & 0xffffff | (o === sel ? 0xf5000000 : 0xd6000000)) >>> 0; continue; } }
         ovBuf[i] = o === sel ? (occ ? colSelOcc[o] : colSel[o]) : (occ ? colOcc[o] : colBase[o]);
       }
     }
@@ -971,7 +986,7 @@ precision mediump float;
 #endif
 varying vec2 vS;
 uniform vec3 uCam; uniform vec2 uOff; uniform vec2 uWorld; uniform vec2 uGrid;
-uniform sampler2D tLand; uniform sampler2D tWater; uniform sampler2D tCell; uniform sampler2D tPal;
+uniform sampler2D tLand; uniform sampler2D tWater; uniform sampler2D tCell; uniform sampler2D tPal; uniform sampler2D tFlag; uniform float uFlags; uniform vec2 uFlagGrid;
 uniform float uAlpha, uAlphaOcc, uSel, uStyle, uPxW, uLineA, uWeakA; uniform vec3 uLine;
 ${glExtD ? '#define FW(x) fwidth(x)' : '#define FW(x) (uPxW*0.7)'}
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -1019,10 +1034,20 @@ void main(){
     if (s>gb){ if (cand!=gbid){ gs=gb; gsid=gbid; } gb=s; gbid=cand; } else if (s>gs && cand!=gbid){ gs=s; gsid=cand; } } }
   }
   if (bid > 0.5 && tot > 0.0) {
-    vec4 pc = texture2D(tPal, vec2((bid+0.5)/256.0, 0.25));
-    float home = floor(texture2D(tPal, vec2((bid+0.5)/256.0, 0.75)).r*255.0+0.5);
+    vec4 pc = texture2D(tPal, vec2((bid+0.5)/256.0, 0.125));
+    float home = floor(texture2D(tPal, vec2((bid+0.5)/256.0, 0.375)).r*255.0+0.5);
     float al = abs(gbid - home) > 0.5 ? uAlphaOcc : uAlpha;
     vec3 tc = pc.rgb;
+    if (uFlags > 0.5) {
+      vec4 r0 = texture2D(tPal, vec2((bid+0.5)/256.0, 0.625)), r1 = texture2D(tPal, vec2((bid+0.5)/256.0, 0.875));
+      vec2 ro = vec2(r0.r*65280.0 + r0.g*255.0, r0.b*65280.0 + r0.a*255.0) / 16.0;
+      vec2 rs = vec2(r1.r*65280.0 + r1.g*255.0, r1.b*65280.0 + r1.a*255.0) / 16.0;
+      if (rs.x > 0.5 && home > 0.5) {
+        vec2 fp = clamp((w - ro) / rs, 0.0, 1.0);
+        float ci = home - 1.0; vec2 fc = vec2(mod(ci, uFlagGrid.x), floor(ci / uFlagGrid.x));
+        tc = texture2D(tFlag, (fc + vec2(0.04, 0.06) + fp * vec2(0.92, 0.88)) / uFlagGrid).rgb; al = 0.84;
+      }
+    }
     if (abs(bid - uSel) < 0.5) { tc = mix(tc, vec3(1.0), 0.25); al = min(1.0, al + 0.16); }
     col = mix(col, tc, al * land);
     if (gsid > 0.5 && gtot > 0.0) { float gm = (gb - gs) / gtot, f = FW(gm) + 0.0001; col = mix(col, uLine, (1.0 - smoothstep(f*0.5, f*1.5, gm)) * uWeakA * land); }
@@ -1036,14 +1061,14 @@ void main(){
       gl.useProgram(glProg);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       const loc = gl.getAttribLocation(glProg, 'aP'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const u of ['uView', 'uCam', 'uOff', 'uWorld', 'uGrid', 'tLand', 'tWater', 'tCell', 'tPal', 'uAlpha', 'uAlphaOcc', 'uSel', 'uStyle', 'uPxW', 'uLineA', 'uWeakA', 'uLine']) glU[u] = gl.getUniformLocation(glProg, u);
-      ['tLand', 'tWater', 'tCell', 'tPal'].forEach((n, i) => { glT[n] = gl.createTexture(); gl.uniform1i(glU[n], i); });
+      for (const u of ['uView', 'uCam', 'uOff', 'uWorld', 'uGrid', 'tLand', 'tWater', 'tCell', 'tPal', 'uAlpha', 'uAlphaOcc', 'uSel', 'uStyle', 'uPxW', 'uLineA', 'uWeakA', 'uLine', 'tFlag', 'uFlags', 'uFlagGrid']) glU[u] = gl.getUniformLocation(glProg, u);
+      ['tLand', 'tWater', 'tCell', 'tPal', 'tFlag'].forEach((n, i) => { glT[n] = gl.createTexture(); gl.uniform1i(glU[n], i); });
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       return true;
     } catch (e) { console.warn('WebGL kapalı:', e.message); gl = null; return false; }
   }
   function glTexture(name, w, h, data, linear) {
-    const unit = ['tLand', 'tWater', 'tCell', 'tPal'].indexOf(name);
+    const unit = ['tLand', 'tWater', 'tCell', 'tPal', 'tFlag'].indexOf(name);
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, glT[name]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     const f = linear ? gl.LINEAR : gl.NEAREST;
@@ -1090,9 +1115,33 @@ void main(){
     cellRow0 = 1e9; cellRow1 = -1; needRender = true;
   }
   function glPalette() {
-    const pal = new Uint8Array(256 * 2 * 4);
-    N.forEach((nat, i) => { const c = natRGB[i], k = (i + 1) * 4; pal[k] = c[0]; pal[k + 1] = c[1]; pal[k + 2] = c[2]; pal[k + 3] = 255; pal[1024 + k] = nat.ci + 1; });
-    glTexture('tPal', 256, 2, pal, false);
+    const pal = new Uint8Array(256 * 4 * 4);
+    N.forEach((nat, i) => {
+      const c = natRGB[i], k = (i + 1) * 4; pal[k] = c[0]; pal[k + 1] = c[1]; pal[k + 2] = c[2]; pal[k + 3] = 255; pal[1024 + k] = nat.ci + 1;
+      const r = nat.fr; if (!r) return;
+      const e = (v) => clamp(Math.round(v * 16), 0, 65535), put = (o, a, b) => { const A = e(a), B = e(b); pal[o] = A >> 8; pal[o + 1] = A & 255; pal[o + 2] = B >> 8; pal[o + 3] = B & 255; };
+      put(2048 + k, r[0], r[1]); put(3072 + k, r[2], r[3]);
+    });
+    glTexture('tPal', 256, 4, pal, false);
+  }
+  let flagTexOK = false;
+  function glFlagTex() {
+    if (!GL_ON || !flagReady || !flagImg.width) return;
+    try {
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, glT.tFlag);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, flagImg);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      flagTexOK = true; mapDirty = true;
+    } catch (e) { flagTexOK = false; }
+  }
+  // bayrak dikdörtgenleri toprakla birlikte yumuşakça büyür/küçülür
+  function animFlagRects(dt) {
+    if (!GL_ON || settings.natFlags !== 'ulke') return;
+    let ch = flagPalDirty; flagPalDirty = false; const f = 1 - Math.exp(-dt * 3);
+    for (const nat of N) { const a = nat.fr, b = nat.frT; if (!a || !b) continue;
+      for (let j = 0; j < 4; j++) { const d = b[j] - a[j]; if (Math.abs(d) > 0.05) { a[j] += d * f; ch = true; } else a[j] = b[j]; } }
+    if (ch) { glPalette(); mapDirty = true; needRender = true; }
   }
   let glBench = 0; const glBenchT = [], glPix = new Uint8Array(4);
   function disableGL() {
@@ -1106,6 +1155,7 @@ void main(){
     gl.uniform2f(glU.uView, VW, VH); gl.uniform3f(glU.uCam, cam.x, cam.y, cam.z); gl.uniform2f(glU.uOff, ox, oy);
     gl.uniform2f(glU.uWorld, W, H); gl.uniform2f(glU.uGrid, GW, GH);
     gl.uniform1f(glU.uAlpha, sty === 1 ? 1 : sty === 2 ? 0.59 : 0.44); gl.uniform1f(glU.uAlphaOcc, sty === 1 ? 1 : sty === 2 ? 0.7 : 0.56);
+    gl.uniform1f(glU.uFlags, flagTexOK && settings.natFlags === 'ulke' ? 1 : 0); gl.uniform2f(glU.uFlagGrid, 16, Math.max(1, Math.round(flagImg.height / 32)));
     gl.uniform1f(glU.uSel, UI.sel + 1); gl.uniform1f(glU.uStyle, sty); gl.uniform1f(glU.uPxW, 1 / (cam.z * glDPR));
     gl.uniform1f(glU.uLineA, sty === 1 ? 0.8 : 0.93); gl.uniform1f(glU.uWeakA, sty === 1 ? 0.3 : 0.42);
     if (sty === 1) gl.uniform3f(glU.uLine, 0.12, 0.12, 0.12); else gl.uniform3f(glU.uLine, 1, 1, 1);
@@ -1125,6 +1175,11 @@ void main(){
     for (let y = b[1]; y <= b[3]; y += step) for (let x = b[0]; x <= b[2]; x += step) if (owner[y * GW + x] === id) { xs.push(x * CS + 1); ys.push(y * CS + 1); }
     if (xs.length < 2) { nat.label = null; return; }
     const n = xs.length;
+    { const sx = xs.slice().sort((a, b) => a - b), sy = ys.slice().sort((a, b) => a - b), q = (A, f) => A[Math.min(A.length - 1, Math.floor(A.length * f))];
+      const fx0 = q(sx, 0.02) - CS, fx1 = q(sx, 0.98) + CS, fy0 = q(sy, 0.02) - CS, fy1 = q(sy, 0.98) + CS;
+      nat.frT = [fx0, fy0, Math.max(2, fx1 - fx0), Math.max(2, fy1 - fy0)];
+      if (!nat.fr) { nat.fr = nat.frT.slice(); flagPalDirty = true; }
+      if (!GL_ON) { nat.fr = nat.frT.slice(); flagRecolor(nat); } }
     let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; } mx /= n; my /= n;
     let sxx = 0, syy = 0, sxy = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
     let th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
@@ -1269,7 +1324,7 @@ void main(){
     ctx.setTransform(DPR, 0, 0, DPR, sx, sy);
     const SX = (x) => (x - cx) * cz, SY = (y) => (y - cy) * cz;
     // ülke bayrakları: toprak büyüdükçe/küçüldükçe bayrak da büyür/küçülür
-    const fk = { kapali: 0, kucuk: 0.65, normal: 1, buyuk: 1.45 }[settings.natFlags] ?? 1;
+    const fk = settings.natFlags === 'simge' ? 1 : 0;
     if (fk > 0 && flagCv) {
       for (const nat of N) {
         const F = nat.flagAt; if (!F || !nat.alive || !nat.label) continue;
@@ -1422,6 +1477,7 @@ void main(){
       if (running) { moveTokens(dt, true); if (G.wars.length) needRender = true; }
       if (updateFx(dt)) needRender = true;
       for (let k = 0; k < 3 && labelQ.length; k++) { buildLabel(labelQ.shift()); needRender = true; }
+      animFlagRects(dt);
       if (camAnim.on) {
         camAnim.t = Math.min(1, camAnim.t + dt / 1.4); const e = camAnim.t < 0.5 ? 2 * camAnim.t * camAnim.t : 1 - Math.pow(-2 * camAnim.t + 2, 2) / 2;
         cam.z = camAnim.z0 * Math.pow(camAnim.z1 / camAnim.z0, e);
@@ -1654,7 +1710,7 @@ void main(){
       ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
       ${row('Ülkeler kendi savaş açsın', 'aiWars', [[false, 'Hayır'], [true, 'Evet']])}
       ${row('NATO 5. madde (üyeler yardıma gelsin)', 'nato', [[true, 'Açık'], [false, 'Kapalı']])}
-      ${row('Ülke bayrakları', 'natFlags', [['kapali', 'Kapalı'], ['kucuk', 'Küçük'], ['normal', 'Normal'], ['buyuk', 'Büyük']])}
+      ${row('Ülke bayrakları', 'natFlags', [['ulke', 'Ülke boyunda'], ['simge', 'Küçük simge'], ['kapali', 'Kapalı']])}
       ${row('Ülkelerin füze atması', 'missiles', [['kapali', 'Kapalı'], ['az', 'Az'], ['normal', 'Normal'], ['cok', 'Çok']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
@@ -1719,6 +1775,7 @@ void main(){
         const k = b.dataset.k; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
         settings[k] = v; saveSettings(); $('#fps').className = settings.fps ? '' : 'hidden';
         if (k === 'style') { document.body.dataset.theme = v === 'gece' ? 'gece' : 'klasik'; if (G) paintAll(); }
+        if (k === 'natFlags' && G) paintAll();
         if (k === 'density' && G) updateTokenTargets();
         if (k === 'gfx') { autosave(); setTimeout(() => location.reload(), 150); }
         menuSettings(); break;

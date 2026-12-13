@@ -6,7 +6,7 @@
 - 🚀 Füze stoğu büyük olan ülkeler (İran, Rusya, ABD, Çin, Kuzey Kore…) daha sık füze atar.
 - 🏳️ Ordusu tükenen ülke teslim olur; bütün toprakları ona son savaşan ülkeye geçer.
 - 🪖 Yenilen ülkenin kalan askerleri ve yedekleri kazanan ülkenin ordusuna katılır.
-- 🚩 Her ülkenin üstünde bayrağı görünür; toprak büyüyüp küçüldükçe bayrak da büyür, küçülür. Ayarlardan Kapalı/Küçük/Normal/Büyük seçilebilir.
+- 🚩 Her ülke kendi bayrağıyla boyanır; bayrak ülke boyundadır ve toprak büyüyüp küçüldükçe onunla birlikte büyür, küçülür. Ayarlardan Ülke boyunda/Küçük simge/Kapalı seçilebilir.
 - 🛡️ NATO 5. madde: bir NATO üyesine saldırılırsa diğer üyeler savaşa girer. Bu kural ayarlardan kapatılabilir.
 - ⛰️ Gerçek dağ sıraları haritada görünür ve saldırıyı yavaşlatır. Dağda saldıran çok kayıp verir, savunan korunur. Bu sıralar arasında Kafkaslar, Zagros, Doğu Anadolu, Himalaya, Alpler ve And Dağları var.
 
