@@ -1158,7 +1158,7 @@ void main(){
       for (let j = 0; j < 4; j++) { const d = b[j] - a[j]; if (Math.abs(d) > 0.05) { a[j] += d * f; ch = true; } else a[j] = b[j]; } }
     if (ch) { glPalette(); mapDirty = true; needRender = true; }
   }
-  let glScale = 1, glBench = 0; const glBenchT = [], glPix = new Uint8Array(4);
+  let glScale = 1, glBench = 0, glLastT = 0; const glBenchT = [];
   function disableGL() {
     console.warn('WebGL yavaş, 2B çizime geçildi');
     GL_ON = false; glc.style.display = 'none'; bcv.style.display = 'block'; resize();
@@ -1318,11 +1318,18 @@ void main(){
   if (GL_ON) bcv.style.display = 'none';
   function drawMap(sx, sy, z, time) {
     if (GL_ON) {
-      if (glBench < 8 && !/[?&]gl=force/.test(location.search) && settings.gfx !== 'webgl') {
-        const t0 = performance.now(); glRender(-sx / DPR, -sy / DPR); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, glPix);
-        glBenchT.push(performance.now() - t0);
-        if (++glBench === 8) { glBenchT.sort((a, b) => a - b); window.__glMs = glBenchT[4]; if (glBenchT[4] > (DPR * glScale > 0.8 ? 22 : 34)) { if (DPR * glScale > 0.65) { glScale *= 0.72; glBench = 0; glBenchT.length = 0; resize(); } else { disableGL(); drawMap(sx, sy, z, time); } } }
-      } else glRender(-sx / DPR, -sy / DPR);
+      glRender(-sx / DPR, -sy / DPR);
+      // hız testi: gerçek kare aralıklarını ölçer (GPU'yu durduran piksel okuma yok)
+      if (glBench >= 0 && G && !/[?&]gl=force/.test(location.search) && settings.gfx !== 'webgl') {
+        const now = performance.now();
+        if (glBench > 12) glBenchT.push(now - glLastT);
+        glLastT = now; glBench++; mapDirty = true; needRender = true;
+        if (glBenchT.length >= 40) {
+          glBenchT.sort((a, b) => a - b); const med = glBenchT[20]; window.__glMs = med; glBench = 0; glBenchT.length = 0;
+          if (med > 45) { if (DPR * glScale > 0.75) { glScale *= 0.7; resize(); } else { glBench = -1; disableGL(); drawMap(sx, sy, z, time); } }
+          else glBench = -1; // yeterince hızlı: WebGL kalır
+        }
+      }
       return;
     }
     const c = bctx;
@@ -1749,6 +1756,7 @@ void main(){
       ${row('Ülkelerin füze atması', 'missiles', [['kapali', 'Kapalı'], ['az', 'Az'], ['normal', 'Normal'], ['cok', 'Çok']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
+      <div class="orow"><label>Şu an kullanılan</label><div class="opts"><b>${GL_ON ? 'Pürüzsüz (WebGL) · çözünürlük %' + Math.round(glScale * 100) : 'Hızlı (eski, kareli)'}</b></div></div>
       ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
       ${row('FPS göstergesi', 'fps', [[true, 'Açık'], [false, 'Kapalı']])}
       <div class="menu row"><button data-act="sback" class="primary">Tamam</button></div>`);
