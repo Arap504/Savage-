@@ -90,8 +90,10 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
+  const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
+  if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
   const saveSettings = () => store.set(SET_KEY, JSON.stringify(settings));
 
   // ---------- statik harita ----------
@@ -204,7 +206,7 @@
       nat.startCells = nat.cells;
       const k = ARMY[nat.a2] != null ? ARMY[nat.a2] : clamp(Math.round(Math.sqrt(nat.cells) * 1.3), 3, 60);
       nat.base = nat.troops = Math.max(1000, k * 1000);
-      nat.money = 1000 + Math.round(nat.cells * 2);
+      nat.money = 1000 + Math.round(nat.cells * 0.3);
     }
     G = {
       seed: o.seed, difficulty: o.difficulty || 'normal', observer: !!o.observer, sandbox: !!o.sandbox, demo: !!o.demo,
@@ -335,6 +337,7 @@
   }
   const KILL = 0.0025;
   function warTick(w, dd) {
+    dd *= WSPD[settings.warSpeed];
     const A = N[w.a], B = N[w.b];
     const F = w.fa.length / 2;
     if (F === 0) { w.landT -= dd; if (w.landT <= 0) { w.landT = 3 + Math.random() * 4; tryLanding(w); } return; }
@@ -435,7 +438,7 @@
     for (const nat of N) {
       if (!nat.alive) continue;
       const atWar = G.wars.some((w) => w.a === nat.id || w.b === nat.id);
-      const inc = 8 + nat.cells * 0.35 + nat.cities * 3;
+      const inc = 5 + nat.cells * 0.05 + nat.cities * 4;
       const up = nat.troops / 1000 * 0.12;
       nat.net = inc * (isP(nat.id) ? 1 : { easy: 0.8, normal: 1, hard: 1.3 }[G.difficulty]) - up;
       nat.money += nat.net;
@@ -472,7 +475,8 @@
     const aggr = nat.aggr * { easy: 0.6, normal: 1, hard: 1.4 }[G.difficulty];
     // asker alımı
     const spend = myWars.length ? nat.money * 0.6 : (nat.troops < nat.base ? nat.money * 0.3 : 0);
-    if (spend > 200) { nat.money -= spend; nat.troops += spend * 20; }
+    const sp = Math.min(spend, Math.max(0, (nat.base * 1.8 - nat.troops) / 20));
+    if (sp > 200) { nat.money -= sp; nat.troops += sp * 20; }
     // savaş kararı
     const grace = { easy: 60, normal: 30, hard: 15 }[G.difficulty];
     if (!myWars.length && G.day > grace && Math.random() < 0.006 * aggr) {
@@ -560,8 +564,8 @@
   // ---------- bayrak birlikleri ----------
   function tokenCount(nat, atWar) {
     const dens = settings.density === 'high' ? 1.5 : settings.density === 'low' ? 0.5 : 1;
-    if (atWar) return Math.round(clamp(nat.troops / 9000, 3, 46) * dens);
-    return Math.round(clamp(Math.min(nat.troops / 40000, nat.cells / 14), 1, 10) * dens);
+    if (atWar) return Math.max(2, Math.round(clamp(nat.troops / 35000, 2, 14) * dens));
+    return Math.max(1, Math.round(clamp(Math.min(nat.troops / 200000, nat.cells / 80), 1, 4) * dens));
   }
   function randomOwnCell(nat) {
     const b = nat.bbox;
@@ -625,6 +629,7 @@
   const flagTag = (o, cls) => (o >= 0 && flagURL[o] ? `<img class="${cls || 'flag'}" src="${flagURL[o]}" alt="">` : '');
 
   // ---------- ülke katmanı ----------
+  const OR = 4, OW = GW * OR, OH = GH * OR, TW = Math.ceil(OW / 128), tileDirty = new Uint8Array(TW * Math.ceil(OH / 128)), dirtyList = [];
   let ovCv, ovCtx, ovImg, ovBuf, natRGB = [], natCSS = [], dirty = null;
   const pack = (r, g, b, a) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
   function computeColors() {
@@ -636,7 +641,6 @@
   }
   function paintCell(c) {
     const o = owner[c]; const cx = c % GW, cy = (c / GW) | 0;
-    const px = cx * CS, py = cy * CS, base = py * W + px;
     let col = 0, edgeR = 0, edgeB = 0;
     if (o >= 0) {
       const rgb = natRGB[o], st = settings.style;
@@ -650,27 +654,31 @@
       if (rn >= 0 && owner[rn] >= 0) { if (owner[rn] !== o) edgeR = 2; else if (cellC[rn] !== cellC[c]) edgeR = 1; }
       if (bn >= 0 && owner[bn] >= 0) { if (owner[bn] !== o) edgeB = 2; else if (cellC[bn] !== cellC[c]) edgeB = 1; }
     }
-    const lineStrong = settings.style === 'siyasi' ? pack(30, 30, 30, 200) : pack(255, 255, 255, 230);
-    const lineWeak = settings.style === 'siyasi' ? pack(30, 30, 30, 90) : pack(255, 255, 255, 110);
-    ovBuf[base] = col; ovBuf[base + 1] = edgeR === 2 ? lineStrong : edgeR === 1 ? lineWeak : col;
-    ovBuf[base + W] = edgeB === 2 ? lineStrong : edgeB === 1 ? lineWeak : col;
-    ovBuf[base + W + 1] = edgeR === 2 || edgeB === 2 ? lineStrong : edgeR || edgeB ? lineWeak : col;
-    if (!dirty) dirty = [px, py, px + 1, py + 1];
-    else { if (px < dirty[0]) dirty[0] = px; if (py < dirty[1]) dirty[1] = py; if (px + 1 > dirty[2]) dirty[2] = px + 1; if (py + 1 > dirty[3]) dirty[3] = py + 1; }
+    const lineStrong = settings.style === 'siyasi' ? pack(30, 30, 30, 210) : pack(255, 255, 255, 235);
+    const lineWeak = settings.style === 'siyasi' ? pack(30, 30, 30, 90) : pack(255, 255, 255, 120);
+    const eR = edgeR === 2 ? lineStrong : edgeR === 1 ? lineWeak : col, eB = edgeB === 2 ? lineStrong : edgeB === 1 ? lineWeak : col;
+    const ox = cx * OR, oy = cy * OR;
+    let k = oy * OW + ox;
+    for (let yy = 0; yy < OR; yy++, k += OW) {
+      if (yy === OR - 1) { for (let xx = 0; xx < OR - 1; xx++) ovBuf[k + xx] = eB; ovBuf[k + OR - 1] = edgeR === 2 || edgeB === 2 ? lineStrong : edgeR ? eR : eB; }
+      else { for (let xx = 0; xx < OR - 1; xx++) ovBuf[k + xx] = col; ovBuf[k + OR - 1] = eR; }
+    }
+    const t = (oy >> 7) * TW + (ox >> 7);
+    if (!tileDirty[t]) { tileDirty[t] = 1; dirtyList.push(t); }
   }
   function paintNation(id) { const b = N[id].bbox; for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) { paintCell(i); if (x > 0) paintCell(i - 1); if (y > 0) paintCell(i - GW); } } }
   function paintAll() {
-    if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = W; ovCv.height = H; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(W, H); ovBuf = new Uint32Array(ovImg.data.buffer); }
+    if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = OW; ovCv.height = OH; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(OW, OH); ovBuf = new Uint32Array(ovImg.data.buffer); }
     computeColors(); ovBuf.fill(0);
     for (let i = 0; i < GN; i++) paintCell(i);
-    dirty = null; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
+    for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
   }
   function flushOverlay() {
-    if (!dirty) return;
-    const [x0, y0, x1, y1] = dirty;
-    ovCtx.putImageData(ovImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-    dirty = null; needRender = true;
+    if (!dirtyList.length) return;
+    for (const t of dirtyList) { tileDirty[t] = 0; const x = (t % TW) * 128, y = ((t / TW) | 0) * 128; ovCtx.putImageData(ovImg, 0, 0, x, y, Math.min(128, OW - x), Math.min(128, OH - y)); }
+    dirtyList.length = 0; needRender = true;
   }
+
 
   // ---------- kıvrımlı ülke adları ----------
   const labelQ = [];
@@ -747,7 +755,7 @@
   }
   function fitCamera(limitsOnly) {
     const z = Math.max(VW / W, (VH - 48) / H) * 1.0;
-    cam.min = Math.min(VW / W, VH / H) * 0.95; cam.max = z * 14;
+    cam.min = Math.min(VW / W, VH / H) * 0.95; cam.max = z * 26;
     if (limitsOnly) return;
     cam.z = z; cam.x = W / 2 - VW / 2 / z; cam.y = H / 2 - (VH + 48) / 2 / z; clampCam(); needRender = true;
   }
@@ -774,7 +782,11 @@
     else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
     else ctx.drawImage(terrainCv, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(ovCv, 0, 0);
+    {
+      const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
+      const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
+      if (x1 > x0 && y1 > y0) ctx.drawImage(ovCv, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+    }
     ctx.imageSmoothingEnabled = true;
     const cz = cam.z, cx = cam.x, cy = cam.y;
     const vx0 = cx, vy0 = cy, vx1 = cx + VW / cz, vy1 = cy + VH / cz;
@@ -839,8 +851,10 @@
     // ordu sayıları
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lp = new Map();
+    const meP = G.player >= 0 && !G.observer ? G.player : -1, farOut = cz < cam.min * 2;
     for (const nat of N) {
       if (!nat.alive || !atWar[nat.id] || !nat.tokens.length) continue;
+      if (farOut && (meP < 0 || (nat.id !== meP && relOf(nat.id, meP) !== WAR))) continue;
       let mx = 0, my = 0; for (const t of nat.tokens) { mx += t.x; my += t.y; } mx /= nat.tokens.length; my /= nat.tokens.length;
       lp.set(nat.id, [SX(mx), SY(my) - 12]);
     }
@@ -1109,7 +1123,7 @@
       ${G && !G.demo && !G.over ? '<button data-act="save">💾 Kaydet</button>' : ''}
       ${store.get(SAVE_KEY) ? '<button data-act="load">📂 Kayıtlı Oyunu Yükle</button>' : ''}
       <button data-act="diplo">🤝 Diplomasi & Sıralama</button>
-      <button data-act="settings">⚙️ Ayarlar</button><button data-act="help">❓ Nasıl Oynanır</button>
+      <button data-act="settings">⚙️ Ayarlar (savaş hızı, bayraklar)</button><button data-act="help">❓ Nasıl Oynanır</button>
       <button data-act="new">⚔️ Yeni Oyun</button><button data-act="home">🏠 Ana Menü</button></div>`);
   }
   let backTo = 'main';
@@ -1117,7 +1131,8 @@
     const row = (label, k, items) => `<div class="orow"><label>${label}</label><div class="opts">${items.map(([v, t]) => `<button class="opt ${String(settings[k]) === String(v) ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div></div>`;
     showModal(`<h2>Ayarlar</h2>
       ${row('Harita stili', 'style', Object.entries(STYLES))}
-      ${row('Bayrak yoğunluğu', 'density', [['low', 'Az (hızlı)'], ['normal', 'Normal'], ['high', 'Çok']])}
+      ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
+      ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
       ${row('FPS göstergesi', 'fps', [[true, 'Açık'], [false, 'Kapalı']])}
       <div class="menu row"><button data-act="sback" class="primary">Tamam</button></div>`);

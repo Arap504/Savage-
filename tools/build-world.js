@@ -53,6 +53,7 @@ for (const f of feats) {
   if (!idxOf.has(a2)) {
     const c = byA2.get(a2);
     name = name || (c && c.translations.tur && c.translations.tur.common) || (c && c.name.common) || nm;
+    name = name.charAt(0).toLocaleUpperCase('tr-TR') + name.slice(1);
     if (a2 === 'TR') name = 'Türkiye';
     const cap = CAPS[a2] || (c ? c.latlng : [0, 0]);
     idxOf.set(a2, countries.length);
