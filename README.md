@@ -4,6 +4,7 @@
 - ✈️ Hava gücü ve teknoloji, savaş gücünü çarpan olarak etkiler. Görünen asker sayısı gerçek kalır.
 - 🪖 Yedek askerler ve milisler, savaş sürdükçe yavaş yavaş orduya katılır.
 - 🚀 Füze stoğu büyük olan ülkeler (İran, Rusya, ABD, Çin, Kuzey Kore…) daha sık füze atar.
+- 🏳️ Ordusu tükenen ülke teslim olur; bütün toprakları ona son savaşan ülkeye geçer.
 - 🛡️ NATO 5. madde: bir NATO üyesine saldırılırsa diğer üyeler savaşa girer. Bu kural ayarlardan kapatılabilir.
 - ⛰️ Gerçek dağ sıraları haritada görünür ve saldırıyı yavaşlatır. Dağda saldıran çok kayıp verir, savunan korunur. Bu sıralar arasında Kafkaslar, Zagros, Doğu Anadolu, Himalaya, Alpler ve And Dağları var.
 

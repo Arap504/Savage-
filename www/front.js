@@ -427,6 +427,14 @@
     let lossB = KILL * gm * rq * dd * rnd * (w.stB === 'def' ? 0.65 : 1) * (w.stA === 'def' ? 0.85 : 1) * (1 + mB * 0.9) / (1 + mA * 0.6);
     lossA = Math.min(lossA, A.troops * shA); lossB = Math.min(lossB, B.troops * shB);
     A.troops -= lossA; B.troops -= lossB; A.cas += lossA; B.cas += lossB; w.casA += lossA; w.casB += lossB;
+    // ordusu biten ülke teslim olur: tüm toprakları ona son savaşan tarafa geçer
+    const deadA = A.troops < Math.max(300, A.base * 0.005), deadB = B.troops < Math.max(300, B.base * 0.005);
+    if (deadA || deadB) {
+      const lose = deadB && (!deadA || B.troops <= A.troops) ? B : A, win = lose === A ? B : A;
+      addLog(`🏳️ ${lose.name} ordusu tükendi! Tüm toprakları ${win.name} ülkesine geçti.`, isP(win.id) ? 'good' : isP(lose.id) ? 'bad' : 'war', win.id, lose.id);
+      annex(lose.id, win.id); G.frontT = 0; mapDirty = true; UI.dirtyPanel = true;
+      return;
+    }
     const ratio = (SA + 1) / (SB + 1);
     const sF = Math.sqrt(F) * 0.7 + F * 0.02;
     if (w.tgtA >= 0 && owner[w.tgtA] !== w.b) targetDone(w, 'A');
