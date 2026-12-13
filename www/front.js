@@ -128,7 +128,7 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, missiles: 'az', gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, missiles: 'az', natFlags: 'normal', gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
   const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
   if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
@@ -527,7 +527,13 @@
   }
   function eliminate(id, by) {
     const nat = N[id]; if (!nat.alive) return;
-    nat.alive = false; nat.troops = 0; nat.tokens.length = 0; nat.label = null;
+    // yenilen ülkenin kalan askerleri ve yedekleri kazanana katılır
+    if (by >= 0 && N[by].alive) {
+      const t = Math.round(nat.troops), r = Math.round(nat.reserve || 0);
+      N[by].troops += t; N[by].reserve = (N[by].reserve || 0) + r;
+      if (t + r > 0) addLog(`🪖 ${nat.name} ordusundan kalan ${num(t)} asker${r ? ' ve ' + num(r) + ' yedek' : ''} ${N[by].name} ordusuna katıldı!`, isP(by) ? 'good' : 'dim', by, id);
+    }
+    nat.alive = false; nat.troops = 0; nat.reserve = 0; nat.tokens.length = 0; nat.label = null;
     for (const w of G.wars.slice()) if (w.a === id || w.b === id) endWar(w);
     addLog(`☠️ ${nat.name} haritadan silindi! (${nm(by)})`, isP(id) ? 'bad' : isP(by) ? 'good' : 'war', by, id);
     if (isP(by)) sfx('win');
@@ -1168,6 +1174,9 @@ void main(){
       x.restore();
     }
     nat.label = { cv, x: x0, y: y0, w: bw, h: bh, fs };
+    // ülke bayrağının yeri: adın ortasının hemen üstü
+    const pm = pts[Math.floor(len / 2)], ua = pm[2];
+    nat.flagAt = { x: mx + uc * ct - c0 * st, y: my + uc * st + c0 * ct, ux: Math.sin(ua), uy: -Math.cos(ua), fs };
   }
 
   // ---------- çizim ----------
@@ -1259,6 +1268,26 @@ void main(){
     // ekran koordinatları
     ctx.setTransform(DPR, 0, 0, DPR, sx, sy);
     const SX = (x) => (x - cx) * cz, SY = (y) => (y - cy) * cz;
+    // ülke bayrakları: toprak büyüdükçe/küçüldükçe bayrak da büyür/küçülür
+    const fk = { kapali: 0, kucuk: 0.65, normal: 1, buyuk: 1.45 }[settings.natFlags] ?? 1;
+    if (fk > 0 && flagCv) {
+      for (const nat of N) {
+        const F = nat.flagAt; if (!F || !nat.alive || !nat.label) continue;
+        const target = clamp(Math.sqrt(nat.cells) * 0.55, 3, 46) * fk; // dünya birimi
+        nat.flagW = nat.flagW ? nat.flagW + (target - nat.flagW) * 0.08 : target;
+        let w = nat.flagW * cz; const pxMax = 120 * fk;
+        if (w > pxMax) w = pxMax; if (w < 9) continue;
+        const h = w * 0.66, off = F.fs * cz * 0.55 + h * 0.55;
+        const x = SX(F.x) + F.ux * off, y = SY(F.y) + F.uy * off;
+        if (x < -w || y < -h || x > VW + w || y > VH + h) continue;
+        const fc = flagCv[nat.id]; if (!fc) continue;
+        ctx.globalAlpha = warSet[nat.id] ? 0.95 : 0.85;
+        ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x - w / 2 + 2, y - h / 2 + 2, w, h);
+        ctx.drawImage(fc, x - w / 2, y - h / 2, w, h);
+        ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.2; ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+      }
+      ctx.globalAlpha = 1;
+    }
     // şehirler
     if (cz > cam.min * 1.6) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -1625,6 +1654,7 @@ void main(){
       ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
       ${row('Ülkeler kendi savaş açsın', 'aiWars', [[false, 'Hayır'], [true, 'Evet']])}
       ${row('NATO 5. madde (üyeler yardıma gelsin)', 'nato', [[true, 'Açık'], [false, 'Kapalı']])}
+      ${row('Ülke bayrakları', 'natFlags', [['kapali', 'Kapalı'], ['kucuk', 'Küçük'], ['normal', 'Normal'], ['buyuk', 'Büyük']])}
       ${row('Ülkelerin füze atması', 'missiles', [['kapali', 'Kapalı'], ['az', 'Az'], ['normal', 'Normal'], ['cok', 'Çok']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
