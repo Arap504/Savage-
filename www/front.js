@@ -165,8 +165,28 @@
         d[o] = clamp(r, 0, 255); d[o + 1] = clamp(g, 0, 255); d[o + 2] = clamp(b, 0, 255); d[o + 3] = 255;
       }
     }
-    cx.putImageData(img, 0, 0);
-    terrainCv = cv;
+    // 2 kat çözünürlük: renkler çift doğrusal büyütülür, kıyı çizgisi yumuşatılmış maskeyle keskin tutulur
+    const W2 = W * 2, H2 = H * 2, cv2 = document.createElement('canvas'); cv2.width = W2; cv2.height = H2;
+    const c2 = cv2.getContext('2d'), img2 = c2.createImageData(W2, H2), d2 = img2.data;
+    for (let y = 0; y < H2; y++) {
+      const v = y / 2 - 0.25, j0 = Math.max(0, Math.floor(v)), j1 = Math.min(H - 1, j0 + 1), fy = clamp(v - j0, 0, 1);
+      for (let x = 0; x < W2; x++) {
+        const u = x / 2 - 0.25, i0 = Math.max(0, Math.floor(u)), i1 = Math.min(W - 1, i0 + 1), fx = clamp(u - i0, 0, 1);
+        const p00 = j0 * W + i0, p10 = j0 * W + i1, p01 = j1 * W + i0, p11 = j1 * W + i1;
+        let w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        const l00 = pixC[p00] ? 1 : 0, l10 = pixC[p10] ? 1 : 0, l01 = pixC[p01] ? 1 : 0, l11 = pixC[p11] ? 1 : 0;
+        const land = l00 * w00 + l10 * w10 + l01 * w01 + l11 * w11 >= 0.5 ? 1 : 0;
+        if (l00 + l10 + l01 + l11 !== 0 && l00 + l10 + l01 + l11 !== 4) {
+          if (l00 !== land) w00 = 0; if (l10 !== land) w10 = 0; if (l01 !== land) w01 = 0; if (l11 !== land) w11 = 0;
+          const sw = w00 + w10 + w01 + w11 || 1; w00 /= sw; w10 /= sw; w01 /= sw; w11 /= sw;
+        }
+        const o = (y * W2 + x) * 4;
+        for (let k = 0; k < 3; k++) d2[o + k] = d[p00 * 4 + k] * w00 + d[p10 * 4 + k] * w10 + d[p01 * 4 + k] * w01 + d[p11 * 4 + k] * w11;
+        d2[o + 3] = 255;
+      }
+    }
+    c2.putImageData(img2, 0, 0);
+    terrainCv = cv2;
   }
 
   // ---------- oyun durumu ----------
@@ -417,9 +437,10 @@
     G.frontT = 0;
     if (isP(att.id) || isP(def.id)) addLog(`⚓ ${att.name}, ${def.name} kıyısına çıkarma yaptı!`, isP(att.id) ? 'good' : 'bad');
   }
-  function capture(c, nw) {
+  function capture(c, nw, noAnim) {
     const old = owner[c];
     owner[c] = nw;
+    if (!noAnim) startAnim(c, old);
     const A = N[nw]; A.cells++;
     const x = c % GW, y = (c / GW) | 0, b = A.bbox;
     if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
@@ -448,7 +469,7 @@
   }
   function annex(id, by) {
     const nat = N[id], b = nat.bbox;
-    for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) capture(i, by); }
+    for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) capture(i, by, true); }
     if (nat.alive) eliminate(id, by);
     queueLabel(by);
   }
@@ -668,7 +689,8 @@
     if (!capBuf.length) return true;
     const idx = []; for (let i = 0; i < capBuf.length; i += 2) idx.push(i);
     idx.sort((p, q) => capBuf[p] - capBuf[q]);
-    for (const i of idx) { if (w[key] < 1) break; if (owner[capBuf[i + 1]] !== en) continue; w[key] -= 1; capture(capBuf[i + 1], me); if (!N[en].alive) break; }
+    let got = 0;
+    for (const i of idx) { if (w[key] < 1 || got >= 2) break; if (owner[capBuf[i + 1]] !== en) continue; w[key] -= 1; got++; capture(capBuf[i + 1], me); if (!N[en].alive) break; }
     return w[key] >= 0;
   }
   function moveTokens(dt, running) {
@@ -734,7 +756,7 @@
     colSelOcc = natRGB.map((c) => { const l = lift(c, 0.25); return pack(l[0], l[1], l[2], Math.min(255, a1 + 40)); });
   }
   // Yumuşak sınırlar: her katman pikseli, çevresindeki hücrelerin ağırlıklı oylamasıyla sahibini seçer
-  let ovOwn = null, ovOrg = null, KER = null, colBase = [], colOcc = [], colSel = [], colSelOcc = [];
+  let landMask = null, ovOwn = null, ovOrg = null, KER = null, colBase = [], colOcc = [], colSel = [], colSelOcc = [];
   const vCand = new Int32Array(32), vSum = new Float32Array(32);
   function buildKernel() {
     KER = []; const R = 1.85;
@@ -745,21 +767,28 @@
     }
   }
   function voteRect(src, dst, x0, y0, x1, y1) {
+    const anim = src === owner;
     x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(OW - 1, x1); y1 = Math.min(OH - 1, y1);
     for (let y = y0; y <= y1; y++) {
-      const cy = (y / OR) | 0, sy = y - cy * OR, wrow = ((y * CS / OR) | 0) * W;
+      const cy = (y / OR) | 0, sy = y - cy * OR;
       for (let x = x0; x <= x1; x++) {
         const i = y * OW + x;
-        if (!pixC[wrow + ((x * CS / OR) | 0)]) { dst[i] = -1; continue; }
+        if (!landMask[i]) { dst[i] = -1; continue; }
         const cx = (x / OR) | 0, ker = KER[sy * OR + (x - cx * OR)];
         let n = 0;
         for (let k = 0; k < ker.length; k += 3) {
           const xx = cx + ker[k], yy = cy + ker[k + 1];
           if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue;
-          const o = src[yy * GW + xx]; if (o < 0) continue;
+          const ci = yy * GW + xx, o = src[ci]; if (o < 0) continue;
+          let wgt = ker[k + 2];
+          if (anim && animA[ci] < 1) {
+            const po = prevO[ci], a = animA[ci];
+            if (po >= 0) { let j = 0; while (j < n && vCand[j] !== po) j++; if (j === n) { vCand[n] = po; vSum[n] = 0; n++; } vSum[j] += wgt * (1 - a); }
+            wgt *= a;
+          }
           let j = 0; while (j < n && vCand[j] !== o) j++;
           if (j === n) { vCand[n] = o; vSum[n] = 0; n++; }
-          vSum[j] += ker[k + 2];
+          vSum[j] += wgt;
         }
         if (!n) { dst[i] = -1; continue; }
         let best = 0; for (let j = 1; j < n; j++) if (vSum[j] > vSum[best]) best = j;
@@ -788,24 +817,66 @@
     }
     for (let ty = y0 >> 7; ty <= y1 >> 7; ty++) for (let tx = x0 >> 7; tx <= x1 >> 7; tx++) { const t = ty * TW + tx; if (!tileDirty[t]) { tileDirty[t] = 1; dirtyList.push(t); } }
   }
+  // değişen hücreleri 4x4 hücrelik bloklar halinde topla; her kare bir kez yeniden hesaplanır
+  const BS = 4, BW = Math.ceil(GW / BS), BH = Math.ceil(GH / BS), blockDirty = new Uint8Array(BW * BH), blockList = [];
   function paintCell(c) {
     if (!ovOwn) return;
     const cx = c % GW, cy = (c / GW) | 0;
-    const x0 = (cx - 2) * OR, y0 = (cy - 2) * OR, x1 = (cx + 3) * OR - 1, y1 = (cy + 3) * OR - 1;
-    voteRect(owner, ovOwn, x0, y0, x1, y1);
-    colorRect(x0 - 1, y0 - 1, x1, y1);
+    const bx0 = Math.max(0, Math.floor((cx - 2) / BS)), bx1 = Math.min(BW - 1, Math.floor((cx + 2) / BS));
+    const by0 = Math.max(0, Math.floor((cy - 2) / BS)), by1 = Math.min(BH - 1, Math.floor((cy + 2) / BS));
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) { const b = by * BW + bx; if (!blockDirty[b]) { blockDirty[b] = 1; blockList.push(b); } }
+  }
+  function flushBlocks() {
+    const P = BS * OR;
+    for (const b of blockList) {
+      blockDirty[b] = 0;
+      const x0 = (b % BW) * P, y0 = ((b / BW) | 0) * P;
+      voteRect(owner, ovOwn, x0, y0, x0 + P - 1, y0 + P - 1);
+      colorRect(x0 - 1, y0 - 1, x0 + P - 1, y0 + P - 1);
+    }
+    blockList.length = 0;
+  }
+  // ele geçirilen hücrenin rengi kum gibi akarak yayılır
+  const animA = new Float32Array(GN).fill(1), prevO = new Int16Array(GN).fill(-1), animList = [];
+  function startAnim(c, old) {
+    if (animA[c] >= 1) animList.push(c);
+    prevO[c] = old; animA[c] = 0;
+  }
+  function stepAnim(dt) {
+    if (!animList.length) return;
+    const inc = dt / 0.7 * Math.sqrt(Math.max(1, Math.min(G.speed, 8)));
+    let j = 0;
+    for (let i = 0; i < animList.length; i++) {
+      const c = animList[i]; animA[c] = Math.min(1, animA[c] + inc); paintCell(c);
+      if (animA[c] < 1) animList[j++] = c; else prevO[c] = -1;
+    }
+    animList.length = j;
   }
   function paintNation(id) { if (!ovOwn) return; const b = N[id].bbox; colorRect(b[0] * OR - OR, b[1] * OR - OR, (b[2] + 2) * OR, (b[3] + 2) * OR); }
   function paintAll() {
     if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = OW; ovCv.height = OH; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(OW, OH); ovBuf = new Uint32Array(ovImg.data.buffer); }
     if (!KER) buildKernel();
-    if (!ovOrg) { ovOrg = new Int16Array(OW * OH); voteRect(cellC, ovOrg, 0, 0, OW - 1, OH - 1); ovOwn = new Int16Array(OW * OH); }
+    if (!ovOrg) {
+      landMask = new Uint8Array(OW * OH);
+      for (let y = 0; y < OH; y++) {
+        const v = (y + 0.5) * CS / OR - 0.5, j0 = Math.max(0, Math.floor(v)), j1 = Math.min(H - 1, j0 + 1), fy = clamp(v - j0, 0, 1);
+        for (let x = 0; x < OW; x++) {
+          const u = (x + 0.5) * CS / OR - 0.5, i0 = Math.max(0, Math.floor(u)), i1 = Math.min(W - 1, i0 + 1), fx = clamp(u - i0, 0, 1);
+          const l = (pixC[j0 * W + i0] ? (1 - fx) * (1 - fy) : 0) + (pixC[j0 * W + i1] ? fx * (1 - fy) : 0) + (pixC[j1 * W + i0] ? (1 - fx) * fy : 0) + (pixC[j1 * W + i1] ? fx * fy : 0);
+          landMask[y * OW + x] = l >= 0.5 ? 1 : 0;
+        }
+      }
+      ovOrg = new Int16Array(OW * OH); voteRect(cellC, ovOrg, 0, 0, OW - 1, OH - 1); ovOwn = new Int16Array(OW * OH);
+    }
+    for (const c of animList) { animA[c] = 1; prevO[c] = -1; } animList.length = 0;
+    for (const b of blockList) blockDirty[b] = 0; blockList.length = 0;
     computeColors();
     voteRect(owner, ovOwn, 0, 0, OW - 1, OH - 1);
     colorRect(0, 0, OW - 1, OH - 1);
     for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
   }
   function flushOverlay() {
+    if (blockList.length) flushBlocks();
     if (!dirtyList.length) return;
     for (const t of dirtyList) { tileDirty[t] = 0; const x = (t % TW) * 128, y = ((t / TW) | 0) * 128; ovCtx.putImageData(ovImg, 0, 0, x, y, Math.min(128, OW - x), Math.min(128, OH - y)); }
     dirtyList.length = 0; needRender = true;
@@ -861,7 +932,7 @@
     for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
     x0 -= fs; y0 -= fs; x1 += fs; y1 += fs;
     const bw = x1 - x0, bh = y1 - y0;
-    const S = clamp(1400 / Math.max(bw, bh), 1, 6);
+    const S = clamp(2400 / Math.max(bw, bh), 1, 12);
     const cv = document.createElement('canvas'); cv.width = Math.ceil(bw * S); cv.height = Math.ceil(bh * S);
     const x = cv.getContext('2d');
     x.font = `900 ${fs * S}px Georgia, "Times New Roman", "Noto Serif", serif`;
@@ -910,10 +981,10 @@
     let sx = 0, sy = 0; if (shake > 0) { sx = (Math.random() - 0.5) * shake * DPR; sy = (Math.random() - 0.5) * shake * DPR; }
     ctx.setTransform(z, 0, 0, z, -cam.x * z + sx, -cam.y * z + sy);
     ctx.imageSmoothingEnabled = true;
-    if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0); ctx.globalAlpha = 1; }
+    if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0, W, H); ctx.globalAlpha = 1; }
     else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
-    else ctx.drawImage(terrainCv, 0, 0);
-    ctx.imageSmoothingEnabled = cam.z * DPR * CS / OR > 1.6; ctx.imageSmoothingQuality = 'high';
+    else ctx.drawImage(terrainCv, 0, 0, W, H);
+    ctx.imageSmoothingEnabled = cam.z * DPR * CS / OR > 1.05; ctx.imageSmoothingQuality = 'high';
     {
       const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
       const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
@@ -1074,6 +1145,7 @@
         cam.x = x - VW / 2 / cam.z; cam.y = y - VH / 2 / cam.z; clampCam();
         if (camAnim.t >= 1) camAnim.on = false; needRender = true;
       }
+      if (G.phase === 'play') stepAnim(dt);
       flushOverlay();
       if (needRender) { render(now); needRender = false; }
       if (UI.dirtyTop && now - UI.topT > 250) { UI.topT = now; renderTop(); renderCas(); }
