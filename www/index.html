@@ -14,7 +14,7 @@
 
 <header id="topbar" class="hidden">
   <button id="btnMenu" class="icon" aria-label="Menü">☰</button>
-  <div id="natBox"><span id="natSwatch"></span><span id="natName"></span></div>
+  <div id="natBox"><img id="natFlag" class="flag hidden" alt=""><span id="natSwatch"></span><span id="natName"></span></div>
   <div class="stat money" title="Hazine">💰 <b id="stMoney">0</b> <small id="stIncome"></small></div>
   <div class="stat" title="Bölgeler">🗺️ <b id="stProv">0</b></div>
   <div class="stat power" title="Askeri güç">⚔️ <b id="stPower">0</b></div>
@@ -35,6 +35,8 @@
 <div id="loading" class="hidden"><div class="spinner"></div><p>Harita oluşturuluyor…</p></div>
 <div id="fps" class="hidden"></div>
 
+<script src="world-data.js"></script>
+<script src="flags-data.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

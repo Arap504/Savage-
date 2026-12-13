@@ -6,7 +6,7 @@
 'use strict';
 (function () {
   const $ = (s) => document.querySelector(s);
-  const MW = 900, MH = 560, NC = MW * MH;
+  let MW = 900, MH = 560, NC = MW * MH;
   const PEACE = 0, WAR = 1, ALLY = 2;
   const ARMY_SPEED = 36, AIR_RANGE = 240, AIR_SPEED = 150, MISSILE_SPEED = 280;
   const MISSILE_COST = 600, MISSILE_CD = 45;
@@ -98,63 +98,80 @@
   }
 
   // ---------- harita üretimi ----------
-  function genMap(seed, sizeKey) {
+  function labelComps(arr) {
+    const lab = new Int32Array(NC).fill(-1), comps = [], q = new Int32Array(NC);
+    for (let s = 0; s < NC; s++) {
+      const v = arr[s]; if (!v || lab[s] !== -1) continue;
+      const id = comps.length; let h = 0, t = 0; q[t++] = s; lab[s] = id;
+      while (h < t) {
+        const c = q[h++], x = c % MW;
+        if (x > 0 && arr[c - 1] === v && lab[c - 1] === -1) { lab[c - 1] = id; q[t++] = c - 1; }
+        if (x < MW - 1 && arr[c + 1] === v && lab[c + 1] === -1) { lab[c + 1] = id; q[t++] = c + 1; }
+        if (c >= MW && arr[c - MW] === v && lab[c - MW] === -1) { lab[c - MW] = id; q[t++] = c - MW; }
+        if (c < NC - MW && arr[c + MW] === v && lab[c + MW] === -1) { lab[c + MW] = id; q[t++] = c + MW; }
+      }
+      comps.push(q.slice(0, t));
+    }
+    return { lab, comps };
+  }
+  const DIRS8 = ['Doğu', 'Güneydoğu', 'Güney', 'Güneybatı', 'Batı', 'Kuzeybatı', 'Kuzey', 'Kuzeydoğu'];
+  const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
+
+  function genMap(seed, sizeKey, world) {
+    const WD = window.WORLD;
+    if (!WD) world = false;
+    MW = world ? WD.w : 900; MH = world ? WD.h : 560; NC = MW * MH;
     const rand = mulberry32(((seed * 2654435761) >>> 0) ^ 0x9e3779b9);
     const nz = makeNoise(rand), nzW = makeNoise(rand), nzC = makeNoise(rand);
-    const target = (SIZES[sizeKey] || SIZES.medium).n;
+    const target = world ? ({ small: 170, medium: 260, large: 380 }[sizeKey] || 260) : (SIZES[sizeKey] || SIZES.medium).n;
     const elev = new Float32Array(NC);
+    const region = new Uint8Array(NC);
     const ox = rand() * 500, oy = rand() * 500;
-    for (let y = 0; y < MH; y++) {
-      for (let x = 0; x < MW; x++) {
-        const wx = x + (nzW(x / 140 + ox, y / 140, 2) - 0.5) * 110;
-        const wy = y + (nzW(x / 140, y / 140 + oy, 2) - 0.5) * 110;
-        let e = nz(wx / 250 + ox, wy / 250 + oy, 6);
-        const dx = (x - MW / 2) / (MW / 2), dy = (y - MH / 2) / (MH / 2);
-        e -= (dx * dx + dy * dy) * 0.14;
-        const edge = Math.min(x, MW - 1 - x, y, MH - 1 - y);
-        if (edge < 46) e -= (1 - edge / 46) * 0.4;
-        elev[y * MW + x] = e;
+    if (world) {
+      let i = 0; const r = WD.rle;
+      for (let k = 0; k < r.length; k += 2) { region.fill(r[k], i, i + r[k + 1]); i += r[k + 1]; }
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) elev[y * MW + x] = nz(x / 160 + ox, y / 160 + oy, 4);
+    } else {
+      for (let y = 0; y < MH; y++) {
+        for (let x = 0; x < MW; x++) {
+          const wx = x + (nzW(x / 140 + ox, y / 140, 2) - 0.5) * 110;
+          const wy = y + (nzW(x / 140, y / 140 + oy, 2) - 0.5) * 110;
+          let e = nz(wx / 250 + ox, wy / 250 + oy, 6);
+          const dx = (x - MW / 2) / (MW / 2), dy = (y - MH / 2) / (MH / 2);
+          e -= (dx * dx + dy * dy) * 0.14;
+          const edge = Math.min(x, MW - 1 - x, y, MH - 1 - y);
+          if (edge < 46) e -= (1 - edge / 46) * 0.4;
+          elev[y * MW + x] = e;
+        }
       }
     }
     const sample = [];
     for (let i = 0; i < NC; i += 31) sample.push(elev[i]);
     sample.sort((a, b) => a - b);
-    const th = sample[Math.floor(sample.length * 0.54)];
     const minE = sample[0], maxE = sample[sample.length - 1];
+    const th = world ? 0 : sample[Math.floor(sample.length * 0.54)];
     const land = new Uint8Array(NC);
-    for (let i = 0; i < NC; i++) land[i] = elev[i] > th ? 1 : 0;
-
-    const q = new Int32Array(NC);
-    function components(val) {
-      const lab = new Int32Array(NC).fill(-1), comps = [];
-      for (let s = 0; s < NC; s++) {
-        if (land[s] !== val || lab[s] !== -1) continue;
-        const id = comps.length; let h = 0, t = 0; q[t++] = s; lab[s] = id;
-        while (h < t) {
-          const c = q[h++], x = c % MW;
-          if (x > 0 && land[c - 1] === val && lab[c - 1] === -1) { lab[c - 1] = id; q[t++] = c - 1; }
-          if (x < MW - 1 && land[c + 1] === val && lab[c + 1] === -1) { lab[c + 1] = id; q[t++] = c + 1; }
-          if (c >= MW && land[c - MW] === val && lab[c - MW] === -1) { lab[c - MW] = id; q[t++] = c - MW; }
-          if (c < NC - MW && land[c + MW] === val && lab[c + MW] === -1) { lab[c + MW] = id; q[t++] = c + MW; }
-        }
-        comps.push(q.slice(0, t));
-      }
-      return { lab, comps };
+    if (world) { for (let i = 0; i < NC; i++) land[i] = region[i] ? 1 : 0; }
+    else {
+      for (let i = 0; i < NC; i++) land[i] = elev[i] > th ? 1 : 0;
+      const wat = new Uint8Array(NC); for (let i = 0; i < NC; i++) wat[i] = land[i] ? 0 : 1;
+      for (const c of labelComps(wat).comps) if (c.length < 260) for (const i of c) land[i] = 1;
+      for (const c of labelComps(land).comps) if (c.length < 140) for (const i of c) land[i] = 0;
+      for (let i = 0; i < NC; i++) region[i] = land[i];
     }
-    // küçük gölleri doldur, küçük adaları sil
-    let wc = components(0);
-    for (const c of wc.comps) if (c.length < 260) for (const i of c) land[i] = 1;
-    wc = null;
-    let lc = components(1);
-    for (const c of lc.comps) if (c.length < 140) for (const i of c) land[i] = 0;
-    lc = components(1);
-    const masses = lc.comps, massLab = lc.lab;
-    let L = 0; for (const c of masses) L += c.length;
+    const lc = labelComps(land);
+    const massLab = lc.lab, massCount = lc.comps.length;
+    let L = 0; for (const c of lc.comps) L += c.length;
     const avg = L / target;
 
-    // tohumlar
+    // tohumlar: her bölge (ülke) parçası için alanına göre
+    const rc = world ? labelComps(region) : lc;
+    const biggest = new Int32Array(256);
+    for (const cells of rc.comps) { const v = region[cells[0]]; if (cells.length > biggest[v]) biggest[v] = cells.length; }
     const seeds = [];
-    for (const cells of masses) {
+    for (const cells of rc.comps) {
+      const v = region[cells[0]];
+      if (world && cells.length < Math.max(10, avg * 0.1) && cells.length < biggest[v]) { for (const i of cells) { land[i] = 0; region[i] = 0; } continue; }
       const k = Math.max(1, Math.round(cells.length / avg));
       const dmin = Math.sqrt(cells.length / k) * 0.78;
       const mine = [];
@@ -164,12 +181,12 @@
         for (const s of mine) { const sx = s % MW, sy = (s / MW) | 0; if ((sx - x) * (sx - x) + (sy - y) * (sy - y) < dmin * dmin) { ok = false; break; } }
         if (ok) mine.push(c);
       }
-      if (!mine.length) mine.push(cells[0]);
+      if (!mine.length) mine.push(cells[(cells.length / 2) | 0]);
       for (const s of mine) seeds.push(s);
     }
     const P = seeds.length;
 
-    // gürültülü maliyetle Dijkstra (Dial) taşma -> organik sınırlar
+    // gürültülü maliyetle Dijkstra (Dial) taşma -> organik sınırlar (ülke sınırını aşmaz)
     const cost = new Uint8Array(NC);
     for (let i = 0; i < NC; i++) { if (land[i]) { const x = i % MW, y = (i / MW) | 0; cost[i] = 5 + ((nzC(x / 38, y / 38, 3) * 13) | 0); } }
     const prov = new Int16Array(NC).fill(-1);
@@ -184,18 +201,18 @@
       while (b.length) {
         const c = b.pop(); remaining--;
         if (dist[c] !== cur) continue;
-        const x = c % MW, y = (c / MW) | 0, pc = prov[c];
+        const x = c % MW, y = (c / MW) | 0, pc = prov[c], rg = region[c];
         for (let k = 0; k < 8; k++) {
           const nx = x + DX[k], ny = y + DY[k];
           if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) continue;
-          const n = ny * MW + nx; if (!land[n]) continue;
+          const n = ny * MW + nx; if (!land[n] || region[n] !== rg) continue;
           const nd = cur + (k < 4 ? cost[n] : (cost[n] * 1.41) | 0);
           if (nd < dist[n]) { dist[n] = nd; prov[n] = pc; buckets[nd % C].push(n); remaining++; }
         }
       }
       cur++;
     }
-    for (let i = 0; i < NC; i++) if (land[i] && prov[i] < 0) land[i] = 0;
+    for (let i = 0; i < NC; i++) if (land[i] && prov[i] < 0) { land[i] = 0; region[i] = 0; }
 
     // komşuluk / sınır pikselleri
     const nbr = new Int16Array(NC).fill(-1);
@@ -239,56 +256,54 @@
     for (let i = 0; i < NC; i++) dt[i] = (!land[i] || nbr[i] !== -1) ? 0 : 60000;
     for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) {
       const i = y * MW + x; if (!dt[i]) continue;
-      let v = dt[i];
-      v = Math.min(v, dt[i - 1] + 3, dt[i - MW] + 3, dt[i - MW - 1] + 4, dt[i - MW + 1] + 4);
-      dt[i] = v;
+      dt[i] = Math.min(dt[i], dt[i - 1] + 3, dt[i - MW] + 3, dt[i - MW - 1] + 4, dt[i - MW + 1] + 4);
     }
     for (let y = MH - 2; y > 0; y--) for (let x = MW - 2; x > 0; x--) {
       const i = y * MW + x; if (!dt[i]) continue;
-      let v = dt[i];
-      v = Math.min(v, dt[i + 1] + 3, dt[i + MW] + 3, dt[i + MW + 1] + 4, dt[i + MW - 1] + 4);
-      dt[i] = v;
+      dt[i] = Math.min(dt[i], dt[i + 1] + 3, dt[i + MW] + 3, dt[i + MW + 1] + 4, dt[i + MW - 1] + 4);
     }
-    const lx = new Float32Array(P), ly = new Float32Array(P), psize = new Int32Array(P), mass = new Int16Array(P);
+    const lx = new Float32Array(P), ly = new Float32Array(P), psize = new Int32Array(P), mass = new Int16Array(P), pcountry = new Int16Array(P);
     for (let p = 0; p < P; p++) {
-      let best = -1, bv = -1;
+      let best = pix[pStart[p]], bv = -1;
       for (let k = pStart[p]; k < pStart[p + 1]; k++) { const i = pix[k]; if (dt[i] > bv) { bv = dt[i]; best = i; } }
       lx[p] = best % MW; ly[p] = (best / MW) | 0;
       psize[p] = pStart[p + 1] - pStart[p];
       mass[p] = massLab[seeds[p]];
+      pcountry[p] = region[seeds[p]] - 1;
     }
-    // deniz bağlantıları
+    // deniz bağlantıları (dünya haritasında doğu-batı kenarı birbirine bağlıdır)
     const sea = [];
     const hasLink = (a, b) => adjSet[a].has(b);
     const addLink = (a, b) => { if (a === b || hasLink(a, b)) return; adjSet[a].add(b); adjSet[b].add(a); sea.push([a, b]); };
-    const d2 = (a, b) => (lx[a] - lx[b]) ** 2 + (ly[a] - ly[b]) ** 2;
+    const d2 = (a, b) => { let dx = Math.abs(lx[a] - lx[b]); if (world) dx = Math.min(dx, MW - dx); return dx * dx + (ly[a] - ly[b]) ** 2; };
+    const linkD = world ? 70 : 150;
     const cand = [];
     for (let a = 0; a < P; a++) {
       if (!coastal[a]) continue;
       let best = -1, bd = 1e12;
       for (let b = 0; b < P; b++) { if (!coastal[b] || mass[b] === mass[a]) continue; const d = d2(a, b); if (d < bd) { bd = d; best = b; } }
-      if (best >= 0 && bd < 150 * 150) cand.push([bd, a, best]);
+      if (best >= 0 && bd < linkD * linkD) cand.push([bd, a, best]);
     }
     cand.sort((x, y) => x[0] - y[0]);
     const pairUse = new Map(), provUse = new Int8Array(P);
     for (const [, a, b] of cand) {
-      const key = Math.min(mass[a], mass[b]) * 10000 + Math.max(mass[a], mass[b]);
+      const key = Math.min(mass[a], mass[b]) * 100000 + Math.max(mass[a], mass[b]);
       const u = pairUse.get(key) || 0;
       if (u >= 2 || provUse[a] >= 2 || provUse[b] >= 2 || hasLink(a, b)) continue;
       pairUse.set(key, u + 1); provUse[a]++; provUse[b]++; addLink(a, b);
     }
-    // tüm kara kütlelerinin bağlı olduğundan emin ol
-    const uf = new Int32Array(masses.length).map((_, i) => i);
+    const uf = new Int32Array(massCount).map((_, i) => i);
     const find = (x) => { while (uf[x] !== x) { uf[x] = uf[uf[x]]; x = uf[x]; } return x; };
     for (const [a, b] of sea) uf[find(mass[a])] = find(mass[b]);
-    for (let guard = 0; guard < 50; guard++) {
-      const roots = new Set(); for (let m = 0; m < masses.length; m++) roots.add(find(m));
+    const usedMass = new Set(Array.from(mass));
+    for (let guard = 0; guard < 80; guard++) {
+      const roots = new Set(); for (const m of usedMass) roots.add(find(m));
       if (roots.size <= 1) break;
       const r0 = find(mass[0]);
       let best = null, bd = 1e12;
       for (let a = 0; a < P; a++) {
-        if (find(mass[a]) !== r0) continue;
-        for (let b = 0; b < P; b++) { if (find(mass[b]) === r0) continue; const d = d2(a, b); if (d < bd) { bd = d; best = [a, b]; } }
+        if (find(mass[a]) !== r0 || !coastal[a]) continue;
+        for (let b = 0; b < P; b++) { if (find(mass[b]) === r0 || !coastal[b]) continue; const d = d2(a, b); if (d < bd) { bd = d; best = [a, b]; } }
       }
       if (!best) break;
       addLink(best[0], best[1]); uf[find(mass[best[1]])] = r0;
@@ -300,12 +315,48 @@
     const shade = new Uint8Array(NC);
     for (let i = 0; i < NC; i++) {
       const e = elev[i];
-      shade[i] = land[i] ? clamp(((e - th) / (maxE - th)) * 255 * 1.6, 0, 255) : clamp(((e - minE) / (th - minE)) * 255, 0, 255);
+      if (world) shade[i] = clamp(((e - minE) / (maxE - minE)) * 255, 0, 255);
+      else shade[i] = land[i] ? clamp(((e - th) / (maxE - th)) * 255 * 1.6, 0, 255) : clamp(((e - minE) / (th - minE)) * 255, 0, 255);
     }
-    const nrand = mulberry32(seed + 1234567);
-    const used = new Set();
-    const names = []; for (let p = 0; p < P; p++) names.push(mkName(nrand, used, false));
-    return { seed, size: sizeKey, P, prov, land, nbr, nearLand, shade, pix, pStart, bbox, lx, ly, psize, adj, sea, edges: Int16Array.from(edges), coastal, names };
+    // isimler
+    const names = [];
+    let capProv = null;
+    if (world) {
+      const byC = new Map();
+      for (let p = 0; p < P; p++) { const c = pcountry[p]; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(p); }
+      capProv = new Int16Array(WD.c.length).fill(-1);
+      for (const [c, ps] of byC) {
+        const info = WD.c[c];
+        const cx = info[2], cy = info[3];
+        let cp = -1;
+        const ci = clamp(cy, 0, MH - 1) * MW + clamp(cx, 0, MW - 1);
+        if (prov[ci] >= 0 && pcountry[prov[ci]] === c) cp = prov[ci];
+        if (cp < 0) { let bd = 1e12; for (const p of ps) { const d = (lx[p] - cx) ** 2 + (ly[p] - cy) ** 2; if (d < bd) { bd = d; cp = p; } } }
+        capProv[c] = cp;
+        let mx = 0, my = 0, tot = 0;
+        for (const p of ps) { mx += lx[p] * psize[p]; my += ly[p] * psize[p]; tot += psize[p]; }
+        mx /= tot; my /= tot;
+        let spread = 0; for (const p of ps) spread = Math.max(spread, Math.hypot(lx[p] - mx, ly[p] - my));
+        const seen = {};
+        for (const p of ps) {
+          let nm;
+          if (p === cp) nm = info[4] || info[0];
+          else if (ps.length <= 1) nm = info[0];
+          else {
+            const dx = lx[p] - mx, dy = ly[p] - my;
+            const dir = Math.hypot(dx, dy) < spread * 0.22 ? 'Merkez' : DIRS8[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+            nm = info[0] + ' ' + dir;
+          }
+          seen[nm] = (seen[nm] || 0) + 1;
+          names[p] = nm + (seen[nm] < ROMAN.length ? ROMAN[seen[nm]] : ' ' + seen[nm]);
+        }
+      }
+    } else {
+      const nrand = mulberry32(seed + 1234567);
+      const used = new Set();
+      for (let p = 0; p < P; p++) names.push(mkName(nrand, used, false));
+    }
+    return { seed, size: sizeKey, world: !!world, P, prov, land, nbr, nearLand, shade, pix, pStart, bbox, lx, ly, psize, adj, sea, edges: Int16Array.from(edges), coastal, names, pcountry, capProv };
   }
 
   // ---------- oyun durumu ----------
@@ -322,71 +373,85 @@
   const saveSettings = () => store.set(SET_KEY, JSON.stringify(settings));
 
   function createState(o) {
-    const P = map.P, n = o.nations;
+    const P = map.P;
     const r = mulberry32((o.seed ^ 0x5f3759df) >>> 0);
     const g = {
-      seed: o.seed, size: o.size, nCount: n, difficulty: o.difficulty, observer: !!o.observer, demo: !!o.demo,
+      seed: o.seed, size: o.size, world: !!map.world, difficulty: o.difficulty, observer: !!o.observer, sandbox: !!o.sandbox, demo: !!o.demo,
       day: 0, dayFrac: 0, speed: o.demo ? 3 : 1, player: -1, phase: (o.observer || o.demo) ? 'play' : 'pick', over: false,
       owner: new Int16Array(P).fill(-1), inf: new Int32Array(P), tank: new Int32Array(P), plane: new Int32Array(P),
       fort: new Uint8Array(P), fac: new Uint8Array(P), oil: new Uint8Array(P),
-      rel: new Int8Array(n * n), op: new Float32Array(n * n), truce: new Int16Array(n * n), warDays: new Int16Array(n * n), nbrNat: new Uint8Array(n * n),
       nations: [],
     };
-    // başkentler: en uzak nokta örneklemesi
-    const lx = map.lx, ly = map.ly;
-    const avg = map.psize.reduce((a, b) => a + b, 0) / P;
-    const caps = [];
-    let first = -1;
-    for (let k = 0; k < 200; k++) { const p = (r() * P) | 0; if (map.psize[p] > avg * 0.6) { first = p; break; } }
-    if (first < 0) first = 0;
-    caps.push(first);
-    while (caps.length < n) {
-      let best = -1, bd = -1;
-      for (let p = 0; p < P; p++) {
-        if (caps.includes(p) || map.psize[p] < avg * 0.4) continue;
-        let md = 1e12; for (const c of caps) md = Math.min(md, (lx[p] - lx[c]) ** 2 + (ly[p] - ly[c]) ** 2);
-        md *= 0.75 + r() * 0.5;
-        if (md > bd) { bd = md; best = p; }
-      }
-      if (best < 0) break;
-      caps.push(best);
-    }
-    const nn = caps.length;
-    const hues = []; const off = r() * 360;
-    for (let i = 0; i < nn; i++) hues.push((off + (i * 360) / nn) % 360);
-    shuffle(hues, r);
-    const used = new Set();
-    for (let i = 0; i < nn; i++) {
-      const short = mkName(r, used, true);
-      g.nations.push({
-        id: i, short, name: short + ' ' + GOV[(r() * GOV.length) | 0], hue: hues[i], capital: caps[i], alive: true,
-        money: 300, aggr: 0.75 + r() * 0.6, mix: [0.5 + r() * 0.15, 0.3, 0.15], missileCd: 20, pc: 0, power: 0, inc: 0, up: 0, net: 0,
+    const mkNat = (i, short, name, hue, capital, flag) => ({
+      id: i, short, name, hue, capital, flag, alive: true,
+      money: 300, aggr: 0.75 + r() * 0.6, mix: [0.5 + r() * 0.15, 0.3, 0.15], missileCd: 20, pc: 0, power: 0, inc: 0, up: 0, net: 0,
+    });
+    if (map.world) {
+      // gerçek dünya: her ülke bir devlet
+      const present = new Map();
+      for (let p = 0; p < P; p++) { const c = map.pcountry[p]; if (!present.has(c)) present.set(c, 0); }
+      const list = Array.from(present.keys()).sort((a, b) => a - b);
+      list.forEach((c, i) => {
+        present.set(c, i);
+        const nm = window.WORLD.c[c][0];
+        g.nations.push(mkNat(i, nm, nm, (i * 137.508) % 360, map.capProv[c], c));
       });
-      g.owner[caps[i]] = i;
-    }
-    g.nCount = nn;
-    // büyüme
-    const K = Math.max(3, Math.round((P * 0.33) / nn));
-    const counts = new Array(nn).fill(1);
-    for (let round = 0; round < K * 2; round++) {
-      let grew = false;
-      for (let i = 0; i < nn; i++) {
-        if (counts[i] >= K) continue;
-        const cands = [];
-        for (let p = 0; p < P; p++) if (g.owner[p] === i) for (const q of map.adj[p]) if (g.owner[q] === -1) cands.push(q);
-        if (!cands.length) continue;
-        const p = cands[(r() * cands.length) | 0];
-        g.owner[p] = i; counts[i]++; grew = true;
+      for (let p = 0; p < P; p++) g.owner[p] = present.get(map.pcountry[p]);
+    } else {
+      const n = o.nations;
+      const lx = map.lx, ly = map.ly;
+      const avg = map.psize.reduce((a, b) => a + b, 0) / P;
+      const caps = [];
+      let first = -1;
+      for (let k = 0; k < 200; k++) { const p = (r() * P) | 0; if (map.psize[p] > avg * 0.6) { first = p; break; } }
+      if (first < 0) first = 0;
+      caps.push(first);
+      while (caps.length < n) {
+        let best = -1, bd = -1;
+        for (let p = 0; p < P; p++) {
+          if (caps.includes(p) || map.psize[p] < avg * 0.4) continue;
+          let md = 1e12; for (const c of caps) md = Math.min(md, (lx[p] - lx[c]) ** 2 + (ly[p] - ly[c]) ** 2);
+          md *= 0.75 + r() * 0.5;
+          if (md > bd) { bd = md; best = p; }
+        }
+        if (best < 0) break;
+        caps.push(best);
       }
-      if (!grew) break;
+      const nn = caps.length;
+      const hues = []; const off = r() * 360;
+      for (let i = 0; i < nn; i++) hues.push((off + (i * 360) / nn) % 360);
+      shuffle(hues, r);
+      const used = new Set();
+      for (let i = 0; i < nn; i++) {
+        const short = mkName(r, used, true);
+        g.nations.push(mkNat(i, short, short + ' ' + GOV[(r() * GOV.length) | 0], hues[i], caps[i], null));
+        g.owner[caps[i]] = i;
+      }
+      const K = Math.max(3, Math.round((P * 0.33) / nn));
+      const counts = new Array(nn).fill(1);
+      for (let round = 0; round < K * 2; round++) {
+        let grew = false;
+        for (let i = 0; i < nn; i++) {
+          if (counts[i] >= K) continue;
+          const cands = [];
+          for (let p = 0; p < P; p++) if (g.owner[p] === i) for (const q of map.adj[p]) if (g.owner[q] === -1) cands.push(q);
+          if (!cands.length) continue;
+          const p = cands[(r() * cands.length) | 0];
+          g.owner[p] = i; counts[i]++; grew = true;
+        }
+        if (!grew) break;
+      }
     }
+    const nn = g.nations.length;
+    g.nCount = nn;
+    g.rel = new Int8Array(nn * nn); g.op = new Float32Array(nn * nn); g.truce = new Int16Array(nn * nn); g.warDays = new Int16Array(nn * nn); g.nbrNat = new Uint8Array(nn * nn);
     for (let p = 0; p < P; p++) {
       if (r() < 0.15) g.oil[p] = 1;
       const o2 = g.owner[p];
       if (o2 < 0) { g.inf[p] = 3 + ((r() * 7) | 0); if (r() < 0.2) g.fort[p] = 1; }
-      else { g.inf[p] = 6; if (r() < 0.2) g.fac[p] = 1; }
+      else { g.inf[p] = map.world ? 5 : 6; if (r() < 0.2) g.fac[p] = 1; }
     }
-    for (const nat of g.nations) { const c = nat.capital; g.inf[c] = 16; g.tank[c] = 4; g.plane[c] = 2; g.fort[c] = 1; g.fac[c] = Math.max(1, g.fac[c]); }
+    for (const nat of g.nations) { const c = nat.capital; g.inf[c] = map.world ? 12 : 16; g.tank[c] = map.world ? 3 : 4; g.plane[c] = map.world ? 1 : 2; g.fort[c] = 1; g.fac[c] = Math.max(1, g.fac[c]); }
     return g;
   }
 
@@ -448,7 +513,8 @@
 
   // ---------- birlik havuzu ----------
   function allocArmy() { for (const a of armies) if (!a.on) return a; const a = { on: false, path: [] }; armies.push(a); return a; }
-  function segLen(a, b) { return Math.max(1, Math.hypot(map.lx[b] - map.lx[a], map.ly[b] - map.ly[a])); }
+  function wdx(a, b) { let dx = map.lx[b] - map.lx[a]; if (map.world) { if (dx > MW / 2) dx -= MW; else if (dx < -MW / 2) dx += MW; } return dx; }
+  function segLen(a, b) { return Math.max(1, Math.hypot(wdx(a, b), map.ly[b] - map.ly[a])); }
   function sendArmy(o, path, pct) {
     const s = path[0];
     let a, b, c;
@@ -458,7 +524,7 @@
     G.inf[s] -= a; G.tank[s] -= b; G.plane[s] -= c;
     const ar = allocArmy();
     ar.on = true; ar.owner = o; ar.inf = a; ar.tank = b; ar.plane = c; ar.path = path; ar.i = 0; ar.t = 0;
-    ar.len = segLen(path[0], path[1]); ar.x = map.lx[s]; ar.y = map.ly[s];
+    ar.len = segLen(path[0], path[1]); ar.x = map.lx[s]; ar.y = map.ly[s]; ar.fight = 0; ar.dir = 1;
     needRender = true;
     return true;
   }
@@ -530,7 +596,7 @@
   }
   function launchMissile(o, dst) {
     const nat = G.nations[o]; if (nat.capital < 0) return false;
-    nat.money -= MISSILE_COST; nat.missileCd = MISSILE_CD;
+    nat.money -= MISSILE_COST; nat.missileCd = G.sandbox && isP(o) ? 0 : MISSILE_CD;
     const s = allocStrike(); s.on = true; s.type = 'missile'; s.owner = o; s.src = nat.capital; s.dst = dst;
     setLeg(s, map.lx[nat.capital], map.ly[nat.capital], map.lx[dst], map.ly[dst]);
     const n = G.nCount; for (let c = 0; c < n; c++) if (c !== o) G.op[c * n + o] -= 8;
@@ -622,6 +688,7 @@
       if (nat.capital >= 0) nat.inc += 12;
       if (!isP(nat.id)) nat.inc *= DIFF[G.difficulty].ai;
       nat.net = nat.inc - nat.up; nat.money += nat.net;
+      if (G.sandbox && isP(nat.id)) { nat.money = 999999; nat.missileCd = 0; }
       if (nat.money < 0) { nat.money = 0; desert(nat.id); }
       if (nat.missileCd > 0) nat.missileCd--;
     }
@@ -630,6 +697,8 @@
     const E = map.edges;
     for (let k = 0; k < E.length; k += 2) { const a = own[E[k]], b = own[E[k + 1]]; if (a >= 0 && b >= 0 && a !== b) { G.nbrNat[a * n + b] = 1; G.nbrNat[b * n + a] = 1; } }
     // ilişkiler
+    const wc = new Int16Array(n);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (G.rel[a * n + b] === WAR) wc[a]++;
     for (let a = 0; a < n; a++) {
       if (!G.nations[a].alive) continue;
       for (let b = 0; b < n; b++) {
@@ -640,13 +709,16 @@
         else if (r === ALLY) G.op[k] += 0.25;
         else if (G.nbrNat[k]) G.op[k] -= 0.04;
         else G.op[k] += 0.03;
-        if ((G.day + a + b) % 5 === 0) {
+        if (wc[a] && wc[b] && (G.day + a + b) % 5 === 0) {
           for (let c = 0; c < n; c++) if (c !== a && c !== b && G.rel[a * n + c] === WAR && G.rel[b * n + c] === WAR) { G.op[k] += 2; break; }
         }
         G.op[k] = clamp(G.op[k], -100, 100);
       }
     }
-    for (const nat of G.nations) if (nat.alive && !isP(nat.id)) aiTurn(nat.id);
+    const t0 = performance.now();
+    const stride = G.nCount > 40 ? 2 : 1;
+    for (const nat of G.nations) if (nat.alive && !isP(nat.id) && (G.day + nat.id) % stride === 0) aiTurn(nat.id);
+    window.__aiMs = performance.now() - t0;
     if (Math.random() < 0.035) randomEvent();
     checkEnd();
     if (G.day % 30 === 0 && !G.demo) autosave();
@@ -825,6 +897,13 @@
   }
   function checkEnd() {
     if (G.over) return;
+    if (G.sandbox) {
+      if (G.player >= 0 && !G.nations[G.player].alive && G.phase === 'play') {
+        G.phase = 'pick'; G.player = -1; select(-1); computeNationColors(); paintAll();
+        addLog('☠️ Ülken yok oldu. Kum Havuzu: yönetmek için yeni bir ülke seç.', 'bad'); pickHint();
+      }
+      return;
+    }
     const P = map.P;
     if (G.player >= 0 && !G.observer) {
       const me = G.nations[G.player];
@@ -859,7 +938,12 @@
   function playerOrder(src, dst) {
     const me = G.player, o = G.owner[dst];
     if (G.inf[src] + G.tank[src] + G.plane[src] === 0) return 'none';
-    if (o !== me && !canAttack(me, o)) return 'war';
+    if (o !== me && !canAttack(me, o)) {
+      if (!G.sandbox) return 'war';
+      if (relOf(me, o) === ALLY) setRel(me, o, PEACE);
+      G.truce[me * G.nCount + o] = G.truce[o * G.nCount + me] = 0;
+      declareWar(me, o, true);
+    }
     const path = findPath(me, src, dst);
     if (!path) { toast('Bu bölgeye ulaşılamıyor.'); return 'none'; }
     if (sendArmy(me, path, UI.pct)) { sfx('click'); UI.dirtyPanel = true; return 'ok'; }
@@ -895,8 +979,24 @@
     const o = G.owner[dst], nat = G.nations[G.player];
     if (o === G.player) { toast('Kendi bölgeni vuramazsın.'); return; }
     if (!canAttack(G.player, o)) { toast(`${natName(o)} ile savaşta değilsin.`); return; }
+    if (G.sandbox) nat.missileCd = 0;
     if (nat.money < MISSILE_COST || nat.missileCd > 0) { toast('Füze hazır değil.'); return; }
     launchMissile(G.player, dst); UI.dirtyPanel = true; UI.dirtyTop = true;
+  }
+  function sandboxAct(d, p) {
+    const o = G.owner[p];
+    if (d === 'inf') G.inf[p] += 10;
+    else if (d === 'tank') G.tank[p] += 5;
+    else if (d === 'plane') G.plane[p] += 5;
+    else if (d === 'clear') { G.inf[p] = 0; G.tank[p] = 0; G.plane[p] = 0; }
+    else if (d === 'take' && o !== G.player) { capture(p, G.player, o); }
+    else if (d === 'control' && o >= 0 && o !== G.player) {
+      G.nations[G.player].money = Math.min(G.nations[G.player].money, 500);
+      G.player = o; G.nations[o].money = 999999;
+      computeNationColors(); paintAll(); buildFlags();
+      addLog(`🎖️ Artık ${G.nations[o].name} ülkesini yönetiyorsun.`, 'good');
+    }
+    sfx('buy'); UI.dirtyPanel = true; UI.dirtyTop = true; needRender = true;
   }
   function playerDiplo(act, o) {
     const me = G.player, n = G.nCount, k = me * n + o;
@@ -931,6 +1031,7 @@
       return hsl(nat.hue, theme.s, theme.l);
     });
     natCSS = natRGB.map((c) => css(c));
+    spriteCache.clear();
   }
   function paintWater() {
     const d = theme.deep, s = theme.shallow, land = map.land, sh = map.shade, nl = map.nearLand, grid = theme.grid;
@@ -968,7 +1069,7 @@
     dirtyRect = null; needRender = true;
   }
   function paintAll() {
-    if (!mapCv) { mapCv = document.createElement('canvas'); mapCv.width = MW; mapCv.height = MH; mapCtx = mapCv.getContext('2d'); img = mapCtx.createImageData(MW, MH); buf = new Uint32Array(img.data.buffer); }
+    if (!mapCv || mapCv.width !== MW || mapCv.height !== MH) { mapCv = document.createElement('canvas'); mapCv.width = MW; mapCv.height = MH; mapCtx = mapCv.getContext('2d'); img = mapCtx.createImageData(MW, MH); buf = new Uint32Array(img.data.buffer); }
     computeNationColors();
     paintWater();
     for (let p = 0; p < map.P; p++) paintProvince(p);
@@ -1014,6 +1115,124 @@
     cam.x = map.lx[p] - VW * fx2 / cam.z; cam.y = map.ly[p] - VH * fy / cam.z; clampCam(); needRender = true;
   }
 
+  // ---------- bayraklar ve asker sprite'ları ----------
+  let flagCv = [], flagURL = [], neutralFlag = null, flagImg = null, flagImgReady = false;
+  const spriteCache = new Map();
+  if (window.FLAGS_PNG) {
+    flagImg = new Image();
+    flagImg.onload = () => { flagImgReady = true; if (G && map && map.world) { buildFlags(); UI.panelHTML = ''; UI.dirtyPanel = true; UI.dirtyTop = true; needRender = true; } };
+    flagImg.src = window.FLAGS_PNG;
+  }
+  function drawProcFlag(x, nat) {
+    const r = mulberry32(((G.seed * 31) ^ (nat.id * 7919 + 17)) >>> 0);
+    const main = css(hsl(nat.hue, 0.75, 0.45));
+    const pal = ['#ffffff', '#111111', '#c8102e', '#ffcd00', '#0033a0', '#009a44'];
+    let c2 = pal[(r() * pal.length) | 0], c3 = pal[(r() * pal.length) | 0];
+    if (c3 === c2) c3 = c2 === '#ffffff' ? '#111111' : '#ffffff';
+    const t = (r() * 6) | 0;
+    x.fillStyle = main; x.fillRect(0, 0, 48, 32);
+    if (t === 0) { x.fillStyle = c2; x.fillRect(0, 11, 48, 10); x.fillStyle = c3; x.fillRect(0, 21, 48, 11); }
+    else if (t === 1) { x.fillStyle = c2; x.fillRect(16, 0, 16, 32); x.fillStyle = c3; x.fillRect(32, 0, 16, 32); }
+    else if (t === 2) { x.fillStyle = c2; x.fillRect(13, 0, 7, 32); x.fillRect(0, 12, 48, 7); }
+    else if (t === 3) { x.fillStyle = c2; x.beginPath(); x.arc(24, 16, 9, 0, 6.283); x.fill(); }
+    else if (t === 4) { x.fillStyle = c2; x.beginPath(); x.moveTo(48, 0); x.lineTo(48, 32); x.lineTo(0, 32); x.closePath(); x.fill(); }
+    else {
+      x.fillStyle = c2; x.fillRect(0, 16, 48, 16);
+      x.fillStyle = c3; x.beginPath();
+      for (let k = 0; k < 10; k++) { const ang = -Math.PI / 2 + (k * Math.PI) / 5, rr = k % 2 ? 2.6 : 6; x.lineTo(12 + Math.cos(ang) * rr, 8 + Math.sin(ang) * rr); }
+      x.closePath(); x.fill();
+    }
+  }
+  function buildFlags() {
+    flagCv = G.nations.map((nat) => {
+      const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+      const x = c.getContext('2d');
+      if (map.world && flagImgReady && nat.flag != null) x.drawImage(flagImg, (nat.flag % 16) * 48, Math.floor(nat.flag / 16) * 32, 48, 32, 0, 0, 48, 32);
+      else drawProcFlag(x, nat);
+      return c;
+    });
+    flagURL = flagCv.map((c) => { try { return c.toDataURL(); } catch (e) { return ''; } });
+    neutralFlag = document.createElement('canvas'); neutralFlag.width = 48; neutralFlag.height = 32;
+    const x = neutralFlag.getContext('2d'); x.fillStyle = '#f2f2f2'; x.fillRect(0, 0, 48, 32); x.strokeStyle = '#999'; x.lineWidth = 3; x.strokeRect(1, 1, 46, 30);
+  }
+  const flagFor = (o) => (o >= 0 ? flagCv[o] : neutralFlag) || neutralFlag;
+  const flagTag = (o, cls) => (o >= 0 && flagURL[o] ? `<img class="${cls || 'flag'}" src="${flagURL[o]}" alt="">` : '');
+  const uniform = (o) => (o >= 0 ? natRGB[o] : [150, 150, 150]);
+  function soldierSprite(o, frame, flip) {
+    const key = 's' + o + '_' + frame + '_' + flip;
+    let c = spriteCache.get(key); if (c) return c;
+    const S = 3; c = document.createElement('canvas'); c.width = 10 * S; c.height = 16 * S;
+    const x = c.getContext('2d'); x.scale(S, S);
+    if (flip) { x.translate(10, 0); x.scale(-1, 1); }
+    const col = uniform(o);
+    x.lineCap = 'round';
+    x.strokeStyle = '#2b2f22'; x.lineWidth = 1.6; x.beginPath();
+    if (frame) { x.moveTo(4.2, 11); x.lineTo(3, 15.3); x.moveTo(5.8, 11); x.lineTo(7, 15.3); }
+    else { x.moveTo(4.4, 11); x.lineTo(4.5, 15.3); x.moveTo(5.6, 11); x.lineTo(5.6, 15.3); }
+    x.stroke();
+    x.fillStyle = '#5b6340'; x.fillRect(3, 6, 4, 5.4);
+    x.fillStyle = css(col); x.fillRect(3, 9, 4, 1.2);
+    x.strokeStyle = '#1d1d1d'; x.lineWidth = 1.1; x.beginPath(); x.moveTo(2.4, 9.6); x.lineTo(9.7, 6.2); x.stroke();
+    x.strokeStyle = '#4a5234'; x.lineWidth = 1.3; x.beginPath(); x.moveTo(5, 7); x.lineTo(7.6, 8); x.stroke();
+    x.fillStyle = '#e2b48c'; x.beginPath(); x.arc(5, 4.7, 1.7, 0, 6.283); x.fill();
+    x.fillStyle = css(col); x.beginPath(); x.arc(5, 4.2, 2.2, Math.PI, 0); x.closePath(); x.fill();
+    x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 0.5; x.stroke();
+    spriteCache.set(key, c); return c;
+  }
+  function tankSprite(o, flip) {
+    const key = 't' + o + '_' + flip;
+    let c = spriteCache.get(key); if (c) return c;
+    const S = 3; c = document.createElement('canvas'); c.width = 22 * S; c.height = 12 * S;
+    const x = c.getContext('2d'); x.scale(S, S);
+    if (flip) { x.translate(22, 0); x.scale(-1, 1); }
+    const col = uniform(o), dk = col.map((v) => (v * 0.7) | 0);
+    x.fillStyle = '#262626'; x.beginPath(); x.moveTo(1.5, 7); x.lineTo(20.5, 7); x.lineTo(19, 11.5); x.lineTo(3, 11.5); x.closePath(); x.fill();
+    x.fillStyle = '#5a5a5a'; for (let k = 0; k < 5; k++) { x.beginPath(); x.arc(4.5 + k * 3.25, 9.4, 1.1, 0, 6.283); x.fill(); }
+    x.fillStyle = css(col); x.fillRect(2, 4.4, 18, 3);
+    x.fillStyle = css(dk); x.fillRect(7, 1.6, 7.5, 3.2);
+    x.strokeStyle = '#333'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(14, 2.9); x.lineTo(21.6, 2.9); x.stroke();
+    spriteCache.set(key, c); return c;
+  }
+  function drawSquad(o, x, y, dir, inf, tank, plane, t, fighting, sc) {
+    const total = inf + tank + plane;
+    const flip = dir < 0 ? 1 : 0;
+    const nS = inf > 0 ? Math.min(6, 1 + Math.floor(Math.log2(1 + inf))) : 0;
+    const nT = tank > 0 ? (tank >= 8 ? 2 : 1) : 0;
+    const sw = 10 * sc, sh = 16 * sc;
+    for (let k = 0; k < nT; k++) {
+      ctx.drawImage(tankSprite(o, flip), x - dir * (16 + k * 15) * sc - 11 * sc, y - 9 * sc + k * 6 * sc, 22 * sc, 12 * sc);
+    }
+    for (let k = 0; k < nS; k++) {
+      const col = k >> 1, row = k & 1;
+      const fx = x - dir * (3 + col * 7 + row * 3) * sc - sw / 2, fy = y - sh + (row ? 3 : -2) * sc;
+      const frame = fighting ? 0 : ((t * 6 + k * 0.7) | 0) & 1;
+      const bob = fighting ? 0 : Math.abs(Math.sin(t * 9 + k)) * 1.2 * sc;
+      ctx.drawImage(soldierSprite(o, frame, flip), fx, fy - bob, sw, sh);
+      if (fighting && ((t * 9 + k * 1.7) % 2) < 0.35) {
+        ctx.fillStyle = '#ffe36b'; ctx.beginPath(); ctx.arc(fx + sw / 2 + dir * 5.5 * sc, fy + 6 * sc, 2.2 * sc, 0, 6.283); ctx.fill();
+      }
+    }
+    if (plane > 0) {
+      const px = x - dir * 6 * sc, py = y - 30 * sc;
+      ctx.save(); ctx.translate(px, py); ctx.scale(dir * sc, sc);
+      ctx.fillStyle = o >= 0 ? natCSS[o] : '#999'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    // bayraktar
+    const px = x + dir * 5 * sc, top = y - 27 * sc;
+    ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 1.5 * sc;
+    ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, top); ctx.stroke();
+    const fw = 16 * sc, fh = 11 * sc, fx = dir > 0 ? px - fw : px, wave = Math.sin(t * 7 + x * 0.05) * 1.1 * sc;
+    ctx.drawImage(flagFor(o), fx, top + wave, fw, fh);
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.8; ctx.strokeRect(fx, top + wave, fw, fh);
+    if (total > 0) {
+      const label = fmt(total), w = label.length * 6 + 6, ly2 = top - 9 * sc;
+      ctx.fillStyle = theme.badge; ctx.fillRect(px - w / 2, ly2 - 6, w, 12);
+      ctx.fillStyle = theme.text; ctx.fillText(label, px, ly2 + 0.5);
+    }
+  }
+
   let sweepA = 0;
   function render(time) {
     const z = cam.z * DPR;
@@ -1028,7 +1247,13 @@
     const lx = map.lx, ly = map.ly;
     // deniz yolları
     ctx.strokeStyle = theme.link; ctx.lineWidth = 1.4 / cam.z; ctx.setLineDash([5 / cam.z, 4 / cam.z]);
-    ctx.beginPath(); for (const [a, b] of map.sea) { ctx.moveTo(lx[a], ly[a]); ctx.lineTo(lx[b], ly[b]); } ctx.stroke();
+    ctx.beginPath();
+    for (const [a, b] of map.sea) {
+      const dx = wdx(a, b);
+      ctx.moveTo(lx[a], ly[a]); ctx.lineTo(lx[a] + dx, ly[b]);
+      if (Math.abs(lx[b] - lx[a]) > MW / 2) { ctx.moveTo(lx[b], ly[b]); ctx.lineTo(lx[b] - dx, ly[a]); }
+    }
+    ctx.stroke();
     ctx.setLineDash([]);
     const sel = UI.sel;
     if (sel >= 0 && UI.mode === 'air') {
@@ -1059,32 +1284,47 @@
       const x = (lx[p] - cx) * cz, y = (ly[p] - cy) * cz;
       if (x < -20 || y < -20 || x > VW + 20 || y > VH + 20) continue;
       const tot = inf[p] + tank[p] + plane[p], o = own[p];
+      const isCap = o >= 0 && G.nations[o].capital === p;
+      if (map.world && p !== sel && map.psize[p] * cz * cz < (isCap ? 50 : 110)) {
+        ctx.fillStyle = o >= 0 ? natCSS[o] : neutralCss; ctx.fillRect(x - 2, y - 2, 4, 4); continue;
+      }
       const r = tot >= 1000 ? 13 : tot >= 100 ? 11 : 9;
       ctx.fillStyle = theme.badge; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = o >= 0 ? natCSS[o] : neutralCss; ctx.stroke();
       ctx.fillStyle = theme.text; ctx.fillText(fmt(tot), x, y + 0.5);
-      if (o >= 0 && G.nations[o].capital === p) { ctx.fillStyle = '#ffd34d'; ctx.fillText('★', x, y - r - 5); }
+      if (isCap) {
+        const fc = flagCv[o];
+        if (fc && cz > 0.55) { ctx.drawImage(fc, x - 8, y - r - 13, 16, 11); ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.strokeRect(x - 8, y - r - 13, 16, 11); }
+        else { ctx.fillStyle = '#ffd34d'; ctx.fillText('★', x, y - r - 5); }
+      }
       if (G.fort[p]) { ctx.fillStyle = '#c9d3dd'; ctx.fillRect(x - r - 5, y - 3, 4, 6); }
       if (G.oil[p] && cz > 1.2) { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x + r + 3, y, 2.4, 0, 6.283); ctx.fill(); }
     }
-    // birlikler
+    // birlikler: bayraklı mangalar
     ctx.font = 'bold 9px system-ui,sans-serif';
+    const sc = clamp(0.75 + cz * 0.22, 0.85, 1.6), tsec = time / 1000;
     for (const a of armies) {
       if (!a.on) continue;
       const x = (a.x - cx) * cz, y = (a.y - cy) * cz;
-      if (x < -30 || y < -30 || x > VW + 30 || y > VH + 30) continue;
-      const nx = (lx[a.path[a.i + 1]] - cx) * cz, ny = (ly[a.path[a.i + 1]] - cy) * cz;
-      const col = natCSS[a.owner];
-      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.globalAlpha = 0.7; ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-      const ang = Math.atan2(ny - y, nx - x);
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-      ctx.fillStyle = '#111'; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      const label = fmt(a.inf + a.tank + a.plane), w = label.length * 6 + 6;
-      ctx.fillStyle = theme.badge; ctx.fillRect(x - w / 2, y - 21, w, 12);
-      ctx.fillStyle = theme.text; ctx.fillText(label, x, y - 14.5);
+      if (x < -60 || y < -60 || x > VW + 60 || y > VH + 60) continue;
+      const nxp = a.path[a.i + 1];
+      let dxw = lx[nxp] - a.x;
+      if (map.world) { if (dxw > MW / 2) dxw -= MW; else if (dxw < -MW / 2) dxw += MW; }
+      const tx = x + dxw * cz, ty = (ly[nxp] - cy) * cz, dir = dxw >= 0 ? 1 : -1;
+      const fighting = a.fight > 0;
+      if (!fighting) {
+        ctx.strokeStyle = natCSS[a.owner]; ctx.lineWidth = 2; ctx.globalAlpha = 0.6; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      } else {
+        const d = own[nxp];
+        drawSquad(d, tx - dir * 10 * sc, ty + 4 * sc, -dir, G.inf[nxp], G.tank[nxp], 0, tsec, true, sc * 0.9);
+      }
+      drawSquad(a.owner, x, y, dir, a.inf, a.tank, a.plane, tsec, fighting, sc);
+      if (fighting) {
+        ctx.fillStyle = '#ff4d3d'; ctx.font = 'bold 12px system-ui,sans-serif';
+        ctx.fillText('⚔', (x + tx) / 2, (y + ty) / 2 - 18 * sc + Math.sin(tsec * 8) * 2);
+        ctx.font = 'bold 9px system-ui,sans-serif';
+      }
     }
     // uçak / füze
     for (const s of strikes) {
@@ -1148,19 +1388,42 @@
     }
     requestAnimationFrame(frame);
   }
+  const FIGHT_TIME = 0.8;
   function updateArmies(dd) {
     const mv = ARMY_SPEED * dd, lx = map.lx, ly = map.ly;
     for (const a of armies) {
       if (!a.on) continue;
+      let nx = a.path[a.i + 1];
+      let hostile = G.owner[nx] !== a.owner && canAttack(a.owner, G.owner[nx]);
+      if (a.fight > 0) {
+        if (hostile) {
+          a.fight -= dd;
+          if (a.fight > 0) {
+            if (Math.random() < dd * 5) explode(lx[nx] - a.dir * 6 + (Math.random() - 0.5) * 10, ly[nx] + (Math.random() - 0.5) * 10, 0.3, a.owner);
+            continue;
+          }
+          a.fight = 0; a.i++; arriveNode(a, nx); continue;
+        }
+        a.fight = 0;
+      }
       a.t += mv;
-      while (a.on && a.t >= a.len) {
+      while (a.on) {
+        nx = a.path[a.i + 1];
+        hostile = G.owner[nx] !== a.owner && canAttack(a.owner, G.owner[nx]);
+        const stop = hostile ? a.len * 0.72 : a.len;
+        if (a.t < stop) break;
+        if (hostile) { a.t = stop; a.fight = FIGHT_TIME; break; }
         a.t -= a.len; a.i++;
-        arriveNode(a, a.path[a.i]);
-        if (a.on) { if (a.i >= a.path.length - 1) { a.on = false; break; } a.len = segLen(a.path[a.i], a.path[a.i + 1]); }
+        arriveNode(a, nx);
+        if (!a.on) break;
+        if (a.i >= a.path.length - 1) { a.on = false; break; }
+        a.len = segLen(a.path[a.i], a.path[a.i + 1]);
       }
       if (!a.on) continue;
-      const p0 = a.path[a.i], p1 = a.path[a.i + 1], f = a.t / a.len;
-      a.x = lx[p0] + (lx[p1] - lx[p0]) * f; a.y = ly[p0] + (ly[p1] - ly[p0]) * f;
+      const p0 = a.path[a.i], p1 = a.path[a.i + 1], f = a.t / a.len, dx = wdx(p0, p1);
+      let x = lx[p0] + dx * f;
+      if (x < 0) x += MW; else if (x >= MW) x -= MW;
+      a.x = x; a.y = ly[p0] + (ly[p1] - ly[p0]) * f; a.dir = dx >= 0 ? 1 : -1;
     }
   }
 
@@ -1173,12 +1436,15 @@
     const set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
     if (me) {
       set('#natName', me.short); $('#natSwatch').style.background = natCSS[G.player];
-      set('#stMoney', fmt(me.money)); set('#stIncome', (me.net >= 0 ? '+' : '') + fmt(me.net) + '/gün');
+      const nf = $('#natFlag'), fu = flagURL[G.player] || '';
+      if (nf.getAttribute('src') !== fu) nf.setAttribute('src', fu);
+      nf.classList.toggle('hidden', !fu);
+      set('#stMoney', G.sandbox ? '∞' : fmt(me.money)); set('#stIncome', (me.net >= 0 ? '+' : '') + fmt(me.net) + '/gün');
       $('#stIncome').className = me.net >= 0 ? 'pos' : 'neg';
       set('#stProv', me.pc + '/' + map.P); set('#stPower', fmt(me.power));
       $('#topbar').classList.remove('observer');
     } else {
-      set('#natName', G.phase === 'pick' ? 'Ülke seç' : 'Gözlemci'); $('#natSwatch').style.background = '#888';
+      set('#natName', G.phase === 'pick' ? 'Ülke seç' : 'Gözlemci'); $('#natSwatch').style.background = '#888'; $('#natFlag').classList.add('hidden');
       $('#topbar').classList.add('observer');
       const alive = G.nations.filter((x) => x.alive).length;
       set('#stMoney', '—'); set('#stIncome', ''); set('#stProv', alive + ' ülke'); set('#stPower', '—');
@@ -1197,7 +1463,7 @@
     if (p < 0 || !G || G.phase === 'pick') { if (!el.classList.contains('hidden')) el.classList.add('hidden'); UI.panelHTML = ''; return; }
     const o = G.owner[p], nat = o >= 0 ? G.nations[o] : null, mine = o === G.player && !G.observer;
     const isCap = nat && nat.capital === p;
-    let h = `<div class="ph"><span class="sw" style="background:${o >= 0 ? natCSS[o] : css(theme.neutral)}"></span><div class="pt"><b>${esc(map.names[p])}${isCap ? ' ★' : ''}</b><small>${nat ? esc(nat.name) : 'Bağımsız Bölge'}${relTag(o)}</small></div><button class="x" data-act="close" aria-label="Kapat">✕</button></div>`;
+    let h = `<div class="ph">${o >= 0 && flagURL[o] ? flagTag(o, 'flag big') : `<span class="sw" style="background:${o >= 0 ? natCSS[o] : css(theme.neutral)}"></span>`}<div class="pt"><b>${esc(map.names[p])}${isCap ? ' ★' : ''}</b><small>${nat ? esc(nat.name) : 'Bağımsız Bölge'}${relTag(o)}</small></div><button class="x" data-act="close" aria-label="Kapat">✕</button></div>`;
     h += '<div class="units">' + UNITS.map((u) => `<div><span>${u.icon}</span><b>${fmt(G[u.key][p])}</b><small>${u.name}</small></div>`).join('') + '</div>';
     h += `<div class="pw">⚔️ Saldırı <b>${fmt(atkPow(p))}</b> · 🛡️ Savunma <b>${fmt(defPow(p))}</b></div>`;
     h += `<div class="bld">🏭 Fabrika ${G.fac[p]}/3 · 🏰 Sığınak ${G.fort[p]}/3${G.oil[p] ? ' · 🛢️ Petrol' : ''}</div>`;
@@ -1221,6 +1487,10 @@
     } else if (o < 0 && !G.observer) {
       h += '<p class="tip">Bağımsız bölgelere savaş ilan etmeden saldırabilirsin.</p>';
     }
+    if (G.sandbox && G.player >= 0) {
+      h += '<div class="sec">🏖️ Kum Havuzu</div><div class="grid3"><button data-act="sb" data-d="inf">+10 🪖</button><button data-act="sb" data-d="tank">+5 🛡️</button><button data-act="sb" data-d="plane">+5 ✈️</button></div><div class="grid3">';
+      h += `<button data-act="sb" data-d="clear">🧹 Boşalt</button><button data-act="sb" data-d="take" ${mine ? 'disabled' : ''}>🏳️ Bana ver</button><button data-act="sb" data-d="control" ${o < 0 || mine ? 'disabled' : ''}>🎖️ Yönet</button></div>`;
+    }
     if (h !== UI.panelHTML) { el.innerHTML = h; UI.panelHTML = h; }
     el.classList.remove('hidden');
   }
@@ -1236,6 +1506,7 @@
     else if (act === 'air') { UI.mode = UI.mode === 'air' ? 'none' : 'air'; hint(UI.mode === 'air' ? '✈️ Menzil içindeki düşman bölgesine dokun' : null); needRender = true; UI.dirtyPanel = true; }
     else if (act === 'missile') { UI.mode = UI.mode === 'missile' ? 'none' : 'missile'; hint(UI.mode === 'missile' ? '🚀 Füze hedefini seç (savaşta olduğun herhangi bir bölge)' : null); UI.dirtyPanel = true; }
     else if (act === 'dip') playerDiplo(b.dataset.d, G.owner[p]);
+    else if (act === 'sb' && G.sandbox) sandboxAct(b.dataset.d, p);
     UI.panelT = 0; renderPanel();
   });
 
@@ -1283,7 +1554,7 @@
   $('#offer').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) resolveOffer(b.dataset.a === 'yes'); });
 
   // ---------- modallar ----------
-  const newOpts = { size: 'medium', nations: 8, difficulty: 'normal', observer: false, seed: (Math.random() * 1e6) | 0 };
+  const newOpts = { mapType: 'world', size: 'medium', nations: 8, difficulty: 'normal', mode: 'commander', seed: (Math.random() * 1e6) | 0 };
   function showModal(html, cls) { const m = $('#modal'); $('#modalBox').innerHTML = html; $('#modalBox').className = 'box ' + (cls || ''); m.className = ''; UI.modal = true; }
   function closeModal() { $('#modal').className = 'hidden'; UI.modal = false; needRender = true; }
   function menuMain() {
@@ -1295,16 +1566,18 @@
         <button data-act="newobs">👁️ Gözlemci Modu</button>
         <button data-act="settings">⚙️ Ayarlar</button>
         <button data-act="help">❓ Nasıl Oynanır</button>
-      </div><p class="ver">v1.0 · Çevrimdışı oynanır</p>`, 'main');
+      </div><p class="ver">v1.1 · Gerçek dünya haritası · Çevrimdışı oynanır</p>`, 'main');
   }
   function optRow(label, key, items) {
     return `<div class="orow"><label>${label}</label><div class="opts">${items.map(([v, t]) => `<button class="opt ${String(newOpts[key]) === String(v) ? 'on' : ''}" data-act="opt" data-k="${key}" data-v="${v}">${t}</button>`).join('')}</div></div>`;
   }
   function menuNew() {
     showModal(`<h2>Yeni Oyun</h2>
-      ${optRow('Mod', 'observer', [['false', '🎖️ Komutan'], ['true', '👁️ Gözlemci']])}
-      ${optRow('Harita', 'size', Object.entries(SIZES).map(([k, v]) => [k, v.name]))}
-      ${optRow('Ülke sayısı', 'nations', [[6, '6'], [8, '8'], [10, '10'], [12, '12']])}
+      ${optRow('Harita', 'mapType', [['world', '🌍 Gerçek Dünya'], ['random', '🎲 Rastgele']])}
+      ${optRow('Mod', 'mode', [['commander', '🎖️ Komutan'], ['sandbox', '🏖️ Kum Havuzu'], ['observer', '👁️ Gözlemci']])}
+      <p class="tip">${newOpts.mode === 'sandbox' ? 'Kum Havuzu: sınırsız para, savaş ilanı gerekmeden her ülkeye saldır, her bölgeye asker ekle, istediğin ülkeye geç. Oyun bitmez.' : newOpts.mode === 'observer' ? 'Gözlemci: ülkeler kendi kendine savaşır, sen izlersin.' : 'Komutan: bir ülke seç, haritanın %75\'ini fethet.'}</p>
+      ${optRow(newOpts.mapType === 'world' ? 'Bölge yoğunluğu' : 'Harita boyutu', 'size', Object.entries(SIZES).map(([k, v]) => [k, v.name]))}
+      ${newOpts.mapType === 'world' ? '' : optRow('Ülke sayısı', 'nations', [[6, '6'], [8, '8'], [10, '10'], [12, '12']])}
       ${optRow('Zorluk', 'difficulty', Object.entries(DIFF).map(([k, v]) => [k, v.name]))}
       <div class="orow"><label>Harita kodu</label><div class="opts"><input id="seedIn" type="number" value="${newOpts.seed}" inputmode="numeric"><button class="opt" data-act="dice">🎲</button></div></div>
       <div class="menu row"><button data-act="back">← Geri</button><button data-act="start" class="primary">Başla</button></div>`);
@@ -1331,6 +1604,9 @@
   }
   function menuHelp() {
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
+      <p><b>Haritalar:</b> 🌍 Gerçek Dünya haritasında 170'ten fazla gerçek ülke kendi bayrağıyla yer alır. 🎲 Rastgele haritada her oyunda yeni kıtalar ve ülkeler oluşur.</p>
+      <p><b>Modlar:</b> 🎖️ Komutan normal oyundur. 🏖️ Kum Havuzu'nda para sınırsızdır, savaş ilanı gerekmeden her ülkeye saldırabilir, her bölgeye asker ekleyebilir ve istediğin ülkeye geçebilirsin. 👁️ Gözlemci modunda ülkeler kendi aralarında savaşır.</p>
+      <p><b>Saldırılar:</b> Ordular bayraklarını taşıyan asker mangaları ve tanklar olarak yürür. Hedefe varınca iki taraf bayraklarıyla karşı karşıya çatışır, sonra savaşın sonucu belirlenir.</p>
       <p><b>Amaç:</b> Haritadaki bölgelerin <b>%75</b>'ini ele geçir. Tüm bölgelerini kaybedersen oyun biter.</p>
       <p><b>Bölge seçimi:</b> Kendi bölgene dokun. Yeşil halkalı bölgeler asker taşıyabileceğin, kırmızı halkalılar saldırabileceğin hedeflerdir. Hedefe dokunduğunda seçili yüzde kadar ordu yola çıkar. Kendi topraklarının içinden uzak bölgelere de ordu gönderebilirsin.</p>
       <p><b>Birlikler:</b> 🪖 Piyade ucuz ve iyi savunur. 🛡️ Tank güçlü saldırır. ✈️ Uçak orduya katılır, ayrıca menzildeki hedeflere hava saldırısı yapar.</p>
@@ -1364,7 +1640,7 @@
         const wars = []; for (let j = 0; j < n; j++) if (j !== i && G.nations[j].alive && relOf(i, j) === WAR) wars.push(G.nations[j].short);
         rel = wars.length ? `<small>Savaşta: ${esc(wars.join(', '))}</small>` : '<small>Barışta</small>';
       }
-      h += `<div class="drow ${nat.alive ? '' : 'dead'}"><span class="rk">${idx + 1}</span><span class="sw" style="background:${natCSS[i]}"></span>
+      h += `<div class="drow ${nat.alive ? '' : 'dead'}"><span class="rk">${idx + 1}</span>${flagURL[i] ? flagTag(i) : `<span class="sw" style="background:${natCSS[i]}"></span>`}
         <div class="dn"><b>${esc(nat.name)}</b><div class="bar"><i style="width:${(nat.power / maxP) * 100}%;background:${natCSS[i]}"></i></div><small>🗺️ ${nat.pc} · ⚔️ ${fmt(nat.power)} · 💰 ${fmt(nat.money)}</small> ${rel}</div>
         <div class="da">${acts}</div></div>`;
     });
@@ -1386,8 +1662,8 @@
     sfx('click');
     switch (act) {
       case 'new': settingsBack = 'main'; menuNew(); break;
-      case 'newobs': newOpts.observer = true; menuNew(); break;
-      case 'opt': { const k = b.dataset.k; let v = b.dataset.v; if (k === 'nations') v = +v; if (k === 'observer') v = v === 'true'; newOpts[k] = v; readSeed(); menuNew(); break; }
+      case 'newobs': newOpts.mode = 'observer'; menuNew(); break;
+      case 'opt': { const k = b.dataset.k; let v = b.dataset.v; if (k === 'nations') v = +v; newOpts[k] = v; readSeed(); menuNew(); break; }
       case 'dice': newOpts.seed = (Math.random() * 1e6) | 0; menuNew(); break;
       case 'back': G && !G.demo ? menuGame() : menuMain(); break;
       case 'start': readSeed(); closeModal(); startGame(Object.assign({}, newOpts)); break;
@@ -1449,10 +1725,10 @@
   // ---------- kayıt ----------
   function serialize() {
     return JSON.stringify({
-      v: 1, seed: G.seed, size: G.size, nCount: G.nCount, difficulty: G.difficulty, observer: G.observer, day: G.day, dayFrac: G.dayFrac, speed: G.speed, player: G.player, phase: G.phase,
+      v: 1, world: G.world, sandbox: G.sandbox, seed: G.seed, size: G.size, nCount: G.nCount, difficulty: G.difficulty, observer: G.observer, day: G.day, dayFrac: G.dayFrac, speed: G.speed, player: G.player, phase: G.phase,
       owner: Array.from(G.owner), inf: Array.from(G.inf), tank: Array.from(G.tank), plane: Array.from(G.plane), fort: Array.from(G.fort), fac: Array.from(G.fac), oil: Array.from(G.oil),
       rel: Array.from(G.rel), op: Array.from(G.op, (x) => Math.round(x)), truce: Array.from(G.truce), warDays: Array.from(G.warDays),
-      nations: G.nations.map((x) => ({ short: x.short, name: x.name, hue: x.hue, capital: x.capital, alive: x.alive, money: Math.round(x.money), aggr: x.aggr, mix: x.mix, missileCd: x.missileCd })),
+      nations: G.nations.map((x) => ({ short: x.short, name: x.name, hue: x.hue, flag: x.flag, capital: x.capital, alive: x.alive, money: Math.round(x.money), aggr: x.aggr, mix: x.mix, missileCd: x.missileCd })),
       armies: armies.filter((a) => a.on).map((a) => [a.owner, a.inf, a.tank, a.plane, a.path, a.i, a.t]),
     });
   }
@@ -1467,15 +1743,15 @@
     if (!d || d.v !== 1) { toast('Kayıt bulunamadı.'); menuMain(); return; }
     showLoading(true);
     setTimeout(() => {
-      if (!map || map.seed !== d.seed || map.size !== d.size) map = genMap(d.seed, d.size);
+      if (!map || map.seed !== d.seed || map.size !== d.size || map.world !== !!d.world) map = genMap(d.seed, d.size, !!d.world);
       initScratch();
-      G = createState({ seed: d.seed, size: d.size, nations: d.nCount, difficulty: d.difficulty, observer: d.observer });
+      G = createState({ seed: d.seed, size: d.size, nations: d.nCount, difficulty: d.difficulty, observer: d.observer, sandbox: d.sandbox });
       Object.assign(G, { day: d.day, dayFrac: d.dayFrac, speed: d.speed || 1, player: d.player, phase: d.phase, over: false, nCount: d.nCount });
       G.owner.set(d.owner); G.inf.set(d.inf); G.tank.set(d.tank); G.plane.set(d.plane); G.fort.set(d.fort); G.fac.set(d.fac); G.oil.set(d.oil);
       G.rel = Int8Array.from(d.rel); G.op = Float32Array.from(d.op); G.truce = Int16Array.from(d.truce); G.warDays = Int16Array.from(d.warDays); G.nbrNat = new Uint8Array(d.nCount * d.nCount);
       G.nations = d.nations.map((x, i) => Object.assign({ id: i, pc: 0, power: 0, inc: 0, up: 0, net: 0 }, x));
       resetPools();
-      for (const [o, a, b, c, path, i, t] of d.armies || []) { const ar = allocArmy(); Object.assign(ar, { on: true, owner: o, inf: a, tank: b, plane: c, path, i, t, len: segLen(path[i], path[i + 1]), x: map.lx[path[i]], y: map.ly[path[i]] }); }
+      for (const [o, a, b, c, path, i, t] of d.armies || []) { const ar = allocArmy(); Object.assign(ar, { on: true, owner: o, inf: a, tank: b, plane: c, path, i, t, len: segLen(path[i], path[i + 1]), x: map.lx[path[i]], y: map.ly[path[i]], fight: 0, dir: 1 }); }
       afterStart();
       if (G.player >= 0 && G.nations[G.player].capital >= 0) focusOn(G.nations[G.player].capital, cam.min / 0.8 * 1.8);
       addLog(`📂 Kayıt yüklendi: ${dateStr()}`, 'good');
@@ -1489,7 +1765,7 @@
   function afterStart() {
     UI.sel = -1; UI.mode = 'none'; UI.panelHTML = ''; hint(null);
     $('#log').innerHTML = '';
-    paintAll(); fitCamera();
+    paintAll(); fitCamera(); buildFlags();
     for (const nat of G.nations) nat.pc = 0;
     for (let p = 0; p < map.P; p++) if (G.owner[p] >= 0) G.nations[G.owner[p]].pc++;
     $('#topbar').classList.toggle('hidden', !!G.demo);
@@ -1501,30 +1777,45 @@
     showLoading(true);
     setTimeout(() => {
       const t0 = performance.now();
-      if (!map || map.seed !== o.seed || map.size !== o.size) map = genMap(o.seed, o.size);
+      o.world = o.mapType ? o.mapType === 'world' : !!o.world;
+      o.observer = o.mode ? o.mode === 'observer' : !!o.observer;
+      o.sandbox = o.mode === 'sandbox' || !!o.sandbox;
+      if (!map || map.seed !== o.seed || map.size !== o.size || map.world !== (o.world && !!window.WORLD)) map = genMap(o.seed, o.size, o.world);
       initScratch();
       G = createState(o);
       resetPools();
       afterStart();
       window.__genMs = performance.now() - t0;
-      if (G.phase === 'pick') hint('👆 Yönetmek istediğin ülkenin bir bölgesine dokun', ' <button id="rndPick">🎲 Rastgele</button>');
+      if (G.phase === 'pick') pickHint();
       else addLog('👁️ Gözlemci modu: ülkeler kendi kendine savaşıyor.', 'good');
     }, 30);
   }
   function choosePlayer(id) {
     G.player = id; G.phase = 'play'; hint(null);
+    if (G.sandbox) G.nations[id].money = 999999;
     computeNationColors(); paintAll();
     const nat = G.nations[id];
     focusOn(nat.capital, cam.min / 0.8 * 1.8);
-    addLog(`🎖️ ${nat.name} komutanı oldun. Bağımsız bölgeleri ele geçirerek başla!`, 'good');
+    if (G.sandbox) addLog(`🏖️ Kum Havuzu: ${nat.name} senin. Sınırsız para, istediğin ülkeye doğrudan saldır!`, 'good');
+    else addLog(`🎖️ ${nat.name} komutanı oldun. ${map.world ? 'Komşularını fethederek' : 'Bağımsız bölgeleri ele geçirerek'} başla!`, 'good');
     sfx('win');
     UI.dirtyTop = true; select(nat.capital);
   }
+  function pickHint() {
+    let extra = ' <button id="rndPick">🎲 Rastgele</button>';
+    if (map.world) {
+      const tr = G.nations.find((n) => n.alive && window.WORLD.c[n.flag][1] === 'TR');
+      if (tr) extra = ` <button id="trPick">${flagTag(tr.id, 'flag sm')} Türkiye</button>` + extra;
+    }
+    hint('👆 Yönetmek istediğin ülkeye dokun', extra);
+  }
   $('#hint').addEventListener('click', (e) => {
-    if (e.target.id === 'rndPick' && G && G.phase === 'pick') choosePlayer((Math.random() * G.nCount) | 0);
+    const b = e.target.closest('button'); if (!b || !G || G.phase !== 'pick') return;
+    if (b.id === 'rndPick') { const alive = G.nations.filter((n) => n.alive); choosePlayer(alive[(Math.random() * alive.length) | 0].id); }
+    if (b.id === 'trPick') { const tr = G.nations.find((n) => n.alive && window.WORLD.c[n.flag][1] === 'TR'); if (tr) choosePlayer(tr.id); }
   });
   function startDemo() {
-    startGame({ seed: (Math.random() * 1e6) | 0, size: 'medium', nations: 10, difficulty: 'normal', demo: true });
+    startGame({ seed: (Math.random() * 1e6) | 0, size: 'medium', nations: 10, difficulty: 'normal', demo: true, world: !!window.WORLD });
     setTimeout(menuMain, 60);
   }
 
@@ -1611,7 +1902,7 @@
   window.addEventListener('pagehide', () => autosave());
 
   // test / hata ayıklama kancası
-  window.SF = { get G() { return G; }, get map() { return map; }, startGame, setSpeed: (s) => { G.speed = s; }, choosePlayer, closeModal, applyTheme, select, onTap, get cam() { return cam; } };
+  window.SF = { get G() { return G; }, get map() { return map; }, startGame, setSpeed: (s) => { G.speed = s; }, choosePlayer, closeModal, applyTheme, select, onTap, get cam() { return cam; }, armies: () => armies, focus: (p) => focusOn(p) };
 
   document.body.dataset.theme = settings.theme;
   $('#fps').className = settings.fps ? '' : 'hidden';

@@ -3,6 +3,9 @@
 Gerçek zamanlı, mobil uyumlu modern savaş strateji oyunu (HTML5 Canvas, bağımlılıksız).
 
 ## Özellikler
+- 🌍 **Gerçek dünya haritası**: 173 gerçek ülke, gerçek sınırlar ve başkentler, her ülkenin kendi bayrağı (büyük ülkeler birden çok bölgeye ayrılır)
+- 🏖️ **Kum Havuzu modu**: sınırsız para, savaş ilanı olmadan her ülkeye saldırı, bölgelere asker ekleme, ülke değiştirme
+- 🚩 **Bayraklı ordular**: saldırılar tek bir simge olarak değil, bayrak taşıyan asker mangaları ve tanklar olarak yürür, hedefte iki taraf bayraklarıyla çatışır
 - Her oyunda rastgele üretilen harita (küçük / orta / büyük), kıtalar, adalar ve deniz yolları
 - 6–12 yapay zekâ ülkesi: ekonomi, asker alımı, cephe takviyesi, saldırı, hava saldırısı, füze, diplomasi
 - Birlikler: Piyade, Tank, Uçak · Binalar: Fabrika, Sığınak · Petrol kaynakları · Başkentler
@@ -16,3 +19,9 @@ Gerçek zamanlı, mobil uyumlu modern savaş strateji oyunu (HTML5 Canvas, bağ�
 ## Oynamak
 - Tarayıcı: `www/index.html` dosyasını açın.
 - Android: GitHub Actions her push'ta APK derler → depo **Releases** sayfasındaki `apk-latest` sürümünden `SavageFront.apk` indirin.
+
+## Veri kaynakları
+- Ülke sınırları: Natural Earth 1:110m (kamu malı), `world-atlas` paketi
+- Ülke adları/başkentler: `world-countries` (ODbL)
+- Bayraklar: `flag-icons` (MIT)
+- Yeniden üretmek için: `tools/build-world.js`

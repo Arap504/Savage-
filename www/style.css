@@ -127,3 +127,10 @@ body.demo #modal { background: radial-gradient(ellipse at center, rgba(0, 0, 0, 
   .menu button { padding: 8px; }
   .box { padding: 12px; }
 }
+
+/* bayraklar */
+img.flag { width: 21px; height: 14px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.35); flex: none; object-fit: cover; vertical-align: middle; }
+img.flag.big { width: 33px; height: 22px; }
+img.flag.sm { width: 18px; height: 12px; margin-right: 3px; }
+#natBox img.flag:not(.hidden) + #natSwatch { display: none; }
+#hint button { display: inline-flex; align-items: center; }
