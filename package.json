@@ -1,0 +1,17 @@
+{
+  "name": "savage-front",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Savage Front - Modern Savaş Stratejisi (HTML5 + Capacitor Android)",
+  "scripts": {
+    "android:init": "npx cap add android",
+    "android:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.4"
+  }
+}

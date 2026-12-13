@@ -1,0 +1,6 @@
+{
+  "appId": "com.savagefront.game",
+  "appName": "Savage Front",
+  "webDir": "www",
+  "android": { "backgroundColor": "#12345f" }
+}
