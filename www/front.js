@@ -34,7 +34,7 @@
     AT: 1.25, BE: 1.3, PT: 1.2, CZ: 1.2, HU: 1.15, RO: 1.1, AE: 1.35, QA: 1.25, KW: 1.15, SG: 1.4, NZ: 1.3, AZ: 1.05, KZ: 1.0, MX: 1.0, AR: 1.0,
     ID: 1.0, VN: 1.0, TH: 1.05, DZ: 1.0, KP: 0.9, IQ: 0.9, SY: 0.85, AF: 0.7, SO: 0.6, SS: 0.6, CD: 0.65, ER: 0.7, YE: 0.7,
   };
-  const qual = (nat) => QUALITY[nat.a2] || 0.9;
+  const qual = () => 1; // savaş gücü = gerçek asker sayısı
   // Büyük şehirler [ad, enlem, boylam] (başkentler veriden otomatik eklenir)
   const CITIES = [
     ['İstanbul', 41.01, 28.98], ['İzmir', 38.42, 27.14], ['Bursa', 40.19, 29.06], ['Antalya', 36.9, 30.7], ['Adana', 37.0, 35.32], ['Konya', 37.87, 32.48], ['Samsun', 41.29, 36.33],
@@ -499,7 +499,7 @@
       if (G.sandbox && isP(nat.id)) { nat.money = 999999; nat.mslCd = 0; }
       if (nat.mslCd > 0) nat.mslCd--;
       // seferberlik: savaşta yedekler katılır
-      if (G.god) { if (!atWar && nat.troops < nat.base) nat.troops = Math.min(nat.base, nat.troops + nat.base * 0.003); }
+      if (G.god) { }
       else if (atWar && nat.troops < nat.base * 1.6) nat.troops += nat.base * 0.004;
       if (!atWar && nat.morale < 1) nat.morale = Math.min(1, nat.morale + 0.01);
       if (Math.abs(nat.cells - nat.labelCells) > Math.max(2, nat.labelCells * 0.03)) queueLabel(nat.id);
@@ -1083,8 +1083,8 @@ void main(){
     const c0 = vm - a * wm;
     const name = nat.name.toLocaleUpperCase('tr-TR');
     const len = name.length;
-    let fs = Math.min((L * 0.9) / (len * 0.8), thick * 0.85);
-    fs = clamp(fs, 1.5, 48);
+    let fs = Math.min((L * 0.85) / (len * 0.8), thick * 0.7);
+    fs = clamp(fs, 1.5, 34);
     const span = Math.min(L * 0.95, len * fs * 0.9);
     const pts = [];
     for (let i = 0; i < len; i++) {
@@ -1186,11 +1186,16 @@ void main(){
     const cz = cam.z, cx = cam.x, cy = cam.y;
     const vx0 = cx, vy0 = cy, vx1 = cx + VW / cz, vy1 = cy + VH / cz;
     // ülke adları
+    const warSet = new Uint8Array(G.n); for (const w of G.wars) { warSet[w.a] = 1; warSet[w.b] = 1; }
     for (const nat of N) {
       const L = nat.label; if (!L || !nat.alive) continue;
       const pxSize = L.fs * cz;
-      if (pxSize < 7 || L.x > vx1 || L.y > vy1 || L.x + L.w < vx0 || L.y + L.h < vy0) continue;
-      ctx.globalAlpha = pxSize > 140 ? clamp(1 - (pxSize - 140) / 160, 0.25, 1) : 1;
+      if (pxSize < 7 || pxSize > 64 || L.x > vx1 || L.y > vy1 || L.x + L.w < vx0 || L.y + L.h < vy0) continue;
+      // ekranda büyüdükçe solar ve kaybolur; savaştaki ülkelerin adı daha soluk (savaş görünsün)
+      let al = pxSize > 34 ? 1 - (pxSize - 34) / 30 : 1;
+      if (warSet[nat.id]) al *= 0.45;
+      if (al <= 0.03) continue;
+      ctx.globalAlpha = al;
       ctx.drawImage(L.cv, L.x, L.y, L.w, L.h);
     }
     ctx.globalAlpha = 1;
@@ -1415,7 +1420,7 @@ void main(){
     }
     if (G.god) {
       h = h.replace(/<div class="sec">Savaşlar<\/div>[\s\S]*$/, '');
-      h += `<div class="pw">⚡ Ordu kalitesi <b>×${qual(nat).toFixed(2)}</b> · Savaş gücü <b>${num(nat.troops * qual(nat))}</b></div>`;
+      h += `<div class="pw">⚔️ Savaş gücü <b>${num(nat.troops)}</b> (gerçek asker sayısı)</div>`;
       if (wars.length) {
         h += '<div class="sec">Savaşlar</div>';
         for (const w of wars) {
@@ -1424,8 +1429,7 @@ void main(){
         }
       }
       h += `<div class="grid2"><button data-act="gwar" class="bad ${UI.mode === 'pickEnemy' ? 'on' : ''}">⚔️ Savaş Başlat<small>sonra rakibe dokun</small></button><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${wars.length ? '' : 'disabled'}>🚀 Füze<small>düşmana dokun</small></button></div>`;
-      h += `<div class="grid3"><button data-act="sb" data-d="t50">+50.000 🪖</button><button data-act="sb" data-d="t250">+250.000 🪖</button><button data-act="sb" data-d="half">½ Asker</button></div>`;
-      h += '<p class="tip">Savaş sırasında düşman toprağında bir yere dokun: bu ülkenin askerleri oraya yürür ve orayı alır 🎯</p>';
+      h += '<p class="tip">Asker sayıları gerçektir ve değiştirilemez. Savaş sırasında düşman toprağında bir yere dokun: bu ülkenin askerleri oraya yürür ve orayı alır 🎯</p>';
     } else if (mine) {
       h += '<div class="sec">Ordu</div><div class="grid2">' + RECRUIT.map(([t, c], i) => `<button data-act="rec" data-i="${i}" ${!G.sandbox && nat.money < c ? 'disabled' : ''}>+${num(t)} 🪖<small>${G.sandbox ? 'ücretsiz' : num(c) + ' 💰'}</small></button>`).join('') + '</div>';
       h += `<div class="grid2"><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${!G.sandbox && (nat.money < MISSILE_COST || nat.mslCd > 0) ? 'disabled' : ''}>🚀 Füze<small>${nat.mslCd > 0 && !G.sandbox ? nat.mslCd + ' gün' : G.sandbox ? 'sınırsız' : num(MISSILE_COST) + ' 💰'}</small></button><button data-act="diplo">🤝 Diplomasi</button></div>`;
@@ -1571,7 +1575,7 @@ void main(){
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
       <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
       <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
-      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Barış ve ilhak yok: savaş, bir taraf son toprağını kaybedip haritadan silinene kadar sürer. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke gerçeğe yakın asker sayısı ve ordu kalitesiyle (teçhizat, teknoloji) savaşır. Savaş gücü = asker × kalite.</p>
+      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Barış ve ilhak yok: savaş, bir taraf son toprağını kaybedip haritadan silinene kadar sürer. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke kendi gerçek asker sayısıyla savaşır; savaş gücü asker sayısına eşittir ve değiştirilemez. Askerler yalnızca savaşta kayıp verdikçe azalır.</p>
       <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
       <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
       <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>
