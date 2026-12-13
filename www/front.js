@@ -358,10 +358,11 @@
     const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9) * 0.25, 0, 0.5) * (w.tgtB >= 0 ? 1.3 : 1);
     w.progA += rateA * dd; w.progB += rateB * dd;
     let guard = 0;
-    while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b, w.tgtA); }
+    if (!w.nTokA) while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b, w.tgtA); }
     guard = 0;
-    while (w.progB >= 1 && guard++ < 60) { w.progB -= 1; takeFrom(w.fb, w.b, w.a, w.tgtB); }
-    if (w.progA > 5) w.progA = 5; if (w.progB > 5) w.progB = 5;
+    if (!w.nTokB) while (w.progB >= 1 && guard++ < 60) { w.progB -= 1; takeFrom(w.fb, w.b, w.a, w.tgtB); }
+    const cap = Math.max(6, F * 0.15);
+    if (w.progA > cap) w.progA = cap; if (w.progB > cap) w.progB = cap;
   }
   function targetDone(w, side) {
     const key = side === 'A' ? 'tgtA' : 'tgtB', me = side === 'A' ? w.a : w.b, c = w[key];
@@ -586,7 +587,7 @@
   // ---------- bayrak birlikleri ----------
   function tokenCount(nat, atWar) {
     const dens = settings.density === 'high' ? 1.5 : settings.density === 'low' ? 0.5 : 1;
-    if (atWar) return Math.max(2, Math.round(clamp(nat.troops / 35000, 2, 14) * dens));
+    if (atWar) return Math.max(4, Math.round(clamp(nat.troops / 30000, 4, 16) * dens));
     return Math.max(1, Math.round(clamp(Math.min(nat.troops / 200000, nat.cells / 80), 1, 4) * dens));
   }
   function randomOwnCell(nat) {
@@ -594,52 +595,105 @@
     for (let t = 0; t < 40; t++) { const x = b[0] + ((Math.random() * (b[2] - b[0] + 1)) | 0), y = b[1] + ((Math.random() * (b[3] - b[1] + 1)) | 0), i = y * GW + x; if (owner[i] === nat.id) return i; }
     return nat.capCell >= 0 && owner[nat.capCell] === nat.id ? nat.capCell : -1;
   }
-  function tokenTarget(nat, lists, spears) {
-    if (lists.length) {
-      const li = (Math.random() * lists.length) | 0, list = lists[li], sp = spears && spears[li];
-      if (list.length) {
-        let k = ((Math.random() * list.length) / 2 | 0) * 2;
-        if (sp && Math.random() < 0.65) {
-          let bd = 1e12;
-          for (let t = 0; t < 8; t++) { const j = ((Math.random() * list.length) / 2 | 0) * 2, d = (cellX(list[j + 1]) - sp[0]) ** 2 + (cellY(list[j + 1]) - sp[1]) ** 2; if (d < bd) { bd = d; k = j; } }
-        }
-        const c = list[k], e = list[k + 1];
-        const back = Math.random() * 5;
-        const dx = cellX(c) - cellX(e), dy = cellY(c) - cellY(e);
-        return [cellX(c) + dx * back + (Math.random() - 0.5) * 3, cellY(c) + dy * back + (Math.random() - 0.5) * 3];
+  // Asker hedefi: saldıran asker düşman toprağının içine yürür, diğerleri cephenin arkasında bekler
+  function tokenTarget(nat, fr, tk) {
+    if (fr.length) {
+      const f = fr[(Math.random() * fr.length) | 0], list = f.list;
+      let k = ((Math.random() * list.length) / 2 | 0) * 2;
+      if (f.sp && Math.random() < 0.7) {
+        let bd = 1e12;
+        for (let t = 0; t < 10; t++) { const j = ((Math.random() * list.length) / 2 | 0) * 2, d = (cellX(list[j + 1]) - f.sp[0]) ** 2 + (cellY(list[j + 1]) - f.sp[1]) ** 2; if (d < bd) { bd = d; k = j; } }
       }
+      const c = list[k], e = list[k + 1];
+      tk.w = f.w; tk.en = f.en;
+      if (tk.att) {
+        let dx, dy;
+        if (f.sp) { dx = f.sp[0] - cellX(e); dy = f.sp[1] - cellY(e); } else { dx = cellX(e) - cellX(c); dy = cellY(e) - cellY(c); }
+        const d = Math.hypot(dx, dy) || 1; tk.dx = dx / d; tk.dy = dy / d;
+        tk.tx = cellX(c) + (Math.random() - 0.5) * 1.5; tk.ty = cellY(c) + (Math.random() - 0.5) * 1.5;
+        return true;
+      }
+      const back = 1.5 + Math.random() * 4, dx = cellX(c) - cellX(e), dy = cellY(c) - cellY(e);
+      tk.tx = cellX(c) + dx * back + (Math.random() - 0.5) * 3; tk.ty = cellY(c) + dy * back + (Math.random() - 0.5) * 3;
+      return true;
     }
-    const c = randomOwnCell(nat); if (c < 0) return null;
-    return [cellX(c) + (Math.random() - 0.5) * 2, cellY(c) + (Math.random() - 0.5) * 2];
+    tk.w = null;
+    const c = randomOwnCell(nat); if (c < 0) return false;
+    tk.tx = cellX(c) + (Math.random() - 0.5) * 2; tk.ty = cellY(c) + (Math.random() - 0.5) * 2;
+    return true;
   }
   function updateTokenTargets() {
+    for (const w of G.wars) { w.nTokA = 0; w.nTokB = 0; }
     for (const nat of N) {
       if (!nat.alive) continue;
-      const lists = [], spears = [];
+      const fr = [];
       for (const w of G.wars) {
-        if (w.a === nat.id && w.fa.length) { lists.push(w.fa); spears.push(w.tgtA >= 0 ? [cellX(w.tgtA), cellY(w.tgtA)] : null); }
-        else if (w.b === nat.id && w.fb.length) { lists.push(w.fb); spears.push(w.tgtB >= 0 ? [cellX(w.tgtB), cellY(w.tgtB)] : null); }
+        if (w.a === nat.id && w.fa.length) fr.push({ w, list: w.fa, en: w.b, sp: w.tgtA >= 0 ? [cellX(w.tgtA), cellY(w.tgtA)] : null });
+        else if (w.b === nat.id && w.fb.length) fr.push({ w, list: w.fb, en: w.a, sp: w.tgtB >= 0 ? [cellX(w.tgtB), cellY(w.tgtB)] : null });
       }
-      const want = tokenCount(nat, lists.length > 0);
+      const want = tokenCount(nat, fr.length > 0);
       while (nat.tokens.length > want) nat.tokens.pop();
       while (nat.tokens.length < want) {
-        const t = tokenTarget(nat, lists, spears); if (!t) break;
-        const from = lists.length && nat.capCell >= 0 ? [cellX(nat.capCell), cellY(nat.capCell)] : t;
-        nat.tokens.push({ x: from[0] + (Math.random() - 0.5) * 8, y: from[1] + (Math.random() - 0.5) * 8, tx: t[0], ty: t[1] });
+        const tk = { x: 0, y: 0, tx: 0, ty: 0, att: Math.random() < 0.7, w: null, en: -1, dx: 0, dy: 0 };
+        if (!tokenTarget(nat, fr, tk)) break;
+        const bk = tk.att && tk.w ? 4 + Math.random() * 6 : 0;
+        tk.x = tk.tx - tk.dx * bk + (Math.random() - 0.5) * 2; tk.y = tk.ty - tk.dy * bk + (Math.random() - 0.5) * 2;
+        if (owner[cellAt(tk.x, tk.y)] !== nat.id) { tk.x = tk.tx; tk.ty = tk.ty; tk.y = tk.ty; }
+        nat.tokens.push(tk);
       }
-      const re = lists.length ? 0.12 : 0.03;
       for (const tk of nat.tokens) {
-        const stray = owner[cellAt(tk.tx, tk.ty)] !== nat.id;
-        if (stray || Math.random() < re) { const t = tokenTarget(nat, lists, spears); if (t) { tk.tx = t[0]; tk.ty = t[1]; } }
+        const oc = owner[cellAt(tk.tx, tk.ty)];
+        const lost = tk.w ? !G.wars.includes(tk.w) || (tk.att ? oc !== nat.id && oc !== tk.en : oc !== nat.id) : (fr.length > 0 || oc !== nat.id);
+        if (lost || (nat.forceRe && tk.att) || Math.random() < (tk.att ? 0.05 : 0.1)) tokenTarget(nat, fr, tk);
+        if (tk.w && tk.att) { if (tk.w.a === nat.id) tk.w.nTokA++; else tk.w.nTokB++; }
       }
+      nat.forceRe = false;
     }
   }
-  function moveTokens(dt) {
-    // yürüyüş: yavaş ve sabit hızlı ilerleme
-    const sp = dt * Math.sqrt(Math.max(1, Math.min(G.speed, 4)));
+  // askerin çevresindeki düşman hücrelerini daire şeklinde ele geçir (yakından uzağa)
+  const capBuf = [];
+  function captureAround(x, y, me, en, w, side) {
+    const key = side === 'A' ? 'progA' : 'progB';
+    if (w[key] < 1) return false;
+    const R = 2.3, cx = x / CS - 0.5, cy = y / CS - 0.5;
+    capBuf.length = 0;
+    for (let yy = Math.floor(cy - R); yy <= Math.ceil(cy + R); yy++) {
+      if (yy < 0 || yy >= GH) continue;
+      for (let xx = Math.floor(cx - R); xx <= Math.ceil(cx + R); xx++) {
+        if (xx < 0 || xx >= GW) continue;
+        const d = (xx - cx) ** 2 + (yy - cy) ** 2; if (d > R * R) continue;
+        const c = yy * GW + xx; if (owner[c] === en) capBuf.push(d, c);
+      }
+    }
+    if (!capBuf.length) return true;
+    const idx = []; for (let i = 0; i < capBuf.length; i += 2) idx.push(i);
+    idx.sort((p, q) => capBuf[p] - capBuf[q]);
+    for (const i of idx) { if (w[key] < 1) break; if (owner[capBuf[i + 1]] !== en) continue; w[key] -= 1; capture(capBuf[i + 1], me); if (!N[en].alive) break; }
+    return w[key] >= 0;
+  }
+  function moveTokens(dt, running) {
+    const sp = dt * Math.pow(Math.max(1, Math.min(G.speed, 8)), 0.6);
     for (const nat of N) for (const t of nat.tokens) {
+      if (running && t.att && t.w && G.wars.includes(t.w)) {
+        const w = t.w, side = w.a === nat.id ? 'A' : 'B';
+        if ((side === 'A' ? w.stA : w.stB) === 'def') continue;
+        // hedefe varınca ileri yürümeye devam et
+        if (Math.hypot(t.tx - t.x, t.ty - t.y) < 0.4) {
+          const nx = t.x + t.dx * 3, ny = t.y + t.dy * 3, oc = owner[cellAt(nx, ny)];
+          if (oc === t.en || oc === nat.id) { t.tx = nx; t.ty = ny; } else continue;
+        }
+        const dx = t.tx - t.x, dy = t.ty - t.y, d = Math.hypot(dx, dy) || 1;
+        const cur = cellAt(t.x, t.y), home = cur >= 0 && owner[cur] === nat.id;
+        const step = Math.min(d, sp * (home ? 1.2 + d * 0.08 : 1.1));
+        const nx = t.x + (dx / d) * step, ny = t.y + (dy / d) * step;
+        const c = cellAt(nx, ny), oc = c >= 0 ? owner[c] : -1;
+        if (oc === t.en) { captureAround(nx, ny, nat.id, t.en, w, side); if (owner[c] !== nat.id) continue; }
+        else if (oc === nat.id && (owner[cellAt(nx + t.dx * 2.5, ny + t.dy * 2.5)] === t.en)) captureAround(nx + t.dx * 2.5, ny + t.dy * 2.5, nat.id, t.en, w, side);
+        t.x = nx; t.y = ny;
+        continue;
+      }
       const dx = t.tx - t.x, dy = t.ty - t.y, d = Math.hypot(dx, dy); if (d < 0.01) continue;
-      const step = Math.min(d, sp * (0.9 + d * 0.12));
+      const step = Math.min(d, sp * (0.9 + d * 0.1));
       t.x += (dx / d) * step; t.y += (dy / d) * step;
     }
   }
@@ -859,7 +913,7 @@
     if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0); ctx.globalAlpha = 1; }
     else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
     else ctx.drawImage(terrainCv, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = cam.z * DPR * CS / OR > 1.6; ctx.imageSmoothingQuality = 'high';
     {
       const k = OR / CS, x0 = clamp(Math.floor(cam.x), 0, W), y0 = clamp(Math.floor(cam.y), 0, GH * CS);
       const x1 = clamp(Math.ceil(cam.x + VW / cam.z) + 1, 0, GW * CS), y1 = clamp(Math.ceil(cam.y + VH / cam.z) + 1, 0, GH * CS);
@@ -1010,7 +1064,7 @@
         for (const c of cities) if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2);
         needRender = true;
       }
-      if (G.wars.length || running) { moveTokens(dt); if (G.wars.length) needRender = true; }
+      if (running) { moveTokens(dt, true); if (G.wars.length) needRender = true; }
       if (updateFx(dt)) needRender = true;
       for (let k = 0; k < 3 && labelQ.length; k++) { buildLabel(labelQ.shift()); needRender = true; }
       if (camAnim.on) {
@@ -1437,7 +1491,7 @@
     }
     if (o >= 0 && G.player >= 0 && !G.observer && relOf(G.player, o) === WAR) {
       const w = findWar(G.player, o);
-      if (w) { if (w.a === G.player) { w.tgtA = c; w.stA = 'off'; } else { w.tgtB = c; w.stB = 'off'; } UI.tgtFx = 1; G.frontT = 0; updateTokenTargets(); toast(`🎯 Hedef: ${nm(o)} — askerler oraya ilerliyor`); sfx('click'); }
+      if (w) { if (w.a === G.player) { w.tgtA = c; w.stA = 'off'; } else { w.tgtB = c; w.stB = 'off'; } UI.tgtFx = 1; rebuildFronts(); G.frontT = 0.25; N[G.player].forceRe = true; updateTokenTargets(); toast(`🎯 Hedef: ${nm(o)} — askerler oraya ilerliyor`); sfx('click'); }
       if (UI.sel !== o) select(o);
       needRender = true; return;
     }
