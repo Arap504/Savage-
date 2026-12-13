@@ -128,7 +128,7 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, missiles: 'az', gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
   const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
   if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
@@ -583,7 +583,7 @@
       const mine = w.a === nat.id ? 'stA' : 'stB', tk = w.a === nat.id ? 'tgtA' : 'tgtB';
       if (w[tk] < 0) { const cc = N[other].capCell; w[tk] = cc >= 0 && owner[cc] === other ? cc : randomOwnCell(N[other]); }
       w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
-      if (nat.mslCd === 0 && (G.god ? Math.random() < 2 * (MISSILE[nat.a2] || 0.02) : nat.money > 1500 && Math.random() < 0.06)) {
+      if (nat.mslCd === 0 && (G.god ? Math.random() < { kapali: 0, az: 0.12, normal: 0.5, cok: 1.5 }[settings.missiles || 'az'] * (MISSILE[nat.a2] || 0.02) : nat.money > 1500 && Math.random() < 0.06)) {
         const list = w.a === nat.id ? w.fa : w.fb;
         if (list.length) { const k = ((Math.random() * list.length) / 2 | 0) * 2; launchMissile(nat.id, list[k + 1]); }
       }
@@ -603,12 +603,13 @@
   }
 
   // ---------- füzeler ----------
-  const missiles = [];
+  const missiles = []; let missileCount = 0;
   function launchMissile(o, targetCell) {
     const nat = N[o];
     if (nat.capCell < 0) return false;
-    if (G.god) nat.mslCd = 4;
+    if (G.god) nat.mslCd = 6;
     if (!G.god && !(G.sandbox && isP(o))) { if (nat.money < MISSILE_COST || nat.mslCd > 0) return false; nat.money -= MISSILE_COST; nat.mslCd = 25; }
+    missileCount++;
     let m = missiles.find((x) => !x.on); if (!m) { m = {}; missiles.push(m); }
     const sx = cellX(nat.capCell), sy = cellY(nat.capCell), tx = cellX(targetCell), ty = cellY(targetCell);
     Object.assign(m, { on: true, owner: o, sx, sy, tx, ty, t: 0, len: Math.max(1, Math.hypot(tx - sx, ty - sy)), cell: targetCell, x: sx, y: sy });
@@ -624,7 +625,7 @@
       if (f >= 1) {
         m.on = false;
         const t = owner[m.cell];
-        explode(m.tx, m.ty, 2.2);
+        explode(m.tx, m.ty, 1.3);
         if (t >= 0 && t !== m.owner) { const k = G.god ? Math.min(N[t].troops * 0.002, 1500) : Math.min(N[t].troops * 0.04, 25000); if (G.god) N[t].morale = Math.max(0.7, N[t].morale - 0.002); N[t].troops -= k; N[t].cas += k; const w = findWar(m.owner, t); if (w) { if (w.a === t) w.casA += k; else w.casB += k; } }
         if (isP(t) || isP(m.owner)) { sfx('bigboom'); shake = 10; vibrate(80); }
       }
@@ -1616,6 +1617,7 @@ void main(){
       ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
       ${row('Ülkeler kendi savaş açsın', 'aiWars', [[false, 'Hayır'], [true, 'Evet']])}
       ${row('NATO 5. madde (üyeler yardıma gelsin)', 'nato', [[true, 'Açık'], [false, 'Kapalı']])}
+      ${row('Ülkelerin füze atması', 'missiles', [['kapali', 'Kapalı'], ['az', 'Az'], ['normal', 'Normal'], ['cok', 'Çok']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
       ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
@@ -1877,7 +1879,7 @@ void main(){
   document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); last = performance.now(); });
   window.addEventListener('pagehide', () => autosave());
 
-  window.SF = { get G() { return G; }, get N() { return N; }, startGame, choosePlayer, closeModal, declareWar, select, get cam() { return cam; }, owner: () => owner, cellX, cellY, setSpeed: (s) => { G.speed = s; }, settings };
+  window.SF = { get G() { return G; }, get N() { return N; }, startGame, choosePlayer, closeModal, declareWar, select, get cam() { return cam; }, owner: () => owner, cellX, cellY, setSpeed: (s) => { G.speed = s; }, settings, get mslN() { return missileCount; } };
 
   document.body.dataset.theme = settings.style === 'gece' ? 'gece' : 'klasik';
   $('#fps').className = settings.fps ? '' : 'hidden';
