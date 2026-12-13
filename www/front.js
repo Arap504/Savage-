@@ -173,7 +173,7 @@
   let G = null, N = [];
   let owner = new Int16Array(GN);
   let warOf = null; // [a*n+b] -> war index + 1
-  const UI = { sel: -1, mode: 'none', modal: false, panelHTML: '', dirtyPanel: true, dirtyTop: true, panelT: 0, topT: 0, offers: [], toastOffer: null, focusWar: -1 };
+  const UI = { lastTap: -1, sel: -1, mode: 'none', modal: false, panelHTML: '', dirtyPanel: true, dirtyTop: true, panelT: 0, topT: 0, offers: [], toastOffer: null, focusWar: -1 };
   const cam = { x: 0, y: 0, z: 1, min: 0.5, max: 12 };
   let needRender = true, shake = 0;
 
@@ -270,7 +270,7 @@
   function declareWar(a, b, chain) {
     if (a === b || !N[a].alive || !N[b].alive || findWar(a, b)) return null;
     setRel(a, b, WAR);
-    const w = { a, b, fa: [], fb: [], progA: 0, progB: 0, casA: 0, casB: 0, start: G.day, landT: 1 + Math.random() * 2, shipsA: [], shipsB: [], stA: 'off', stB: 'off' };
+    const w = { a, b, tgtA: -1, tgtB: -1, fa: [], fb: [], progA: 0, progB: 0, casA: 0, casB: 0, start: G.day, landT: 1 + Math.random() * 2, shipsA: [], shipsB: [], stA: 'off', stB: 'off' };
     G.wars.push(w); reindexWars();
     G.op[b * G.n + a] = -80;
     G.frontT = 0;
@@ -352,29 +352,48 @@
     A.troops -= lossA; B.troops -= lossB; A.cas += lossA; B.cas += lossB; w.casA += lossA; w.casB += lossB;
     const ratio = (SA + 1) / (SB + 1);
     const sF = Math.sqrt(F) * 0.7 + F * 0.02;
-    const rateA = w.stA === 'def' ? 0 : sF * clamp((ratio - 0.9) * 0.25, 0, 0.5);
-    const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9) * 0.25, 0, 0.5);
+    if (w.tgtA >= 0 && owner[w.tgtA] !== w.b) targetDone(w, 'A');
+    if (w.tgtB >= 0 && owner[w.tgtB] !== w.a) targetDone(w, 'B');
+    const rateA = w.stA === 'def' ? 0 : sF * clamp((ratio - 0.9) * 0.25, 0, 0.5) * (w.tgtA >= 0 ? 1.3 : 1);
+    const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9) * 0.25, 0, 0.5) * (w.tgtB >= 0 ? 1.3 : 1);
     w.progA += rateA * dd; w.progB += rateB * dd;
     let guard = 0;
-    while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b); }
+    while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b, w.tgtA); }
     guard = 0;
-    while (w.progB >= 1 && guard++ < 60) { w.progB -= 1; takeFrom(w.fb, w.b, w.a); }
+    while (w.progB >= 1 && guard++ < 60) { w.progB -= 1; takeFrom(w.fb, w.b, w.a, w.tgtB); }
     if (w.progA > 5) w.progA = 5; if (w.progB > 5) w.progB = 5;
   }
-  function takeFrom(list, me, en) {
-    for (let t = 0; t < 8; t++) {
-      if (!list.length) return;
-      const k = ((Math.random() * list.length) / 2 | 0) * 2;
-      const c = list[k], e = list[k + 1];
-      if (owner[c] !== me || owner[e] !== en) { list[k] = list[list.length - 2]; list[k + 1] = list[list.length - 1]; list.length -= 2; continue; }
-      capture(e, me);
-      list[k + 1] = list[list.length - 1]; list[k] = list[list.length - 2]; list.length -= 2;
-      // ilerleme: yeni hücrenin komşularını listeye ekle
-      const x = e % GW;
-      const ns = [x > 0 ? e - 1 : -1, x < GW - 1 ? e + 1 : -1, e >= GW ? e - GW : -1, e < GN - GW ? e + GW : -1];
-      for (const q of ns) if (q >= 0 && owner[q] === en) list.push(e, q);
-      return;
+  function targetDone(w, side) {
+    const key = side === 'A' ? 'tgtA' : 'tgtB', me = side === 'A' ? w.a : w.b, c = w[key];
+    w[key] = -1;
+    if (isP(me) && owner[c] === me) { addLog('🎯 Hedef ele geçirildi! Yeni hedef için düşman toprağına dokun.', 'good'); sfx('buy'); }
+  }
+  function takeFrom(list, me, en, tgt) {
+    // hedef varsa: cephedeki birkaç noktadan hedefe en yakın olanı seç (öncü kol)
+    let k = -1;
+    if (tgt >= 0 && Math.random() < 0.8) {
+      const tx = cellX(tgt), ty = cellY(tgt); let bd = 1e12;
+      for (let t = 0; t < 14 && list.length; t++) {
+        const j = ((Math.random() * list.length) / 2 | 0) * 2;
+        if (owner[list[j]] !== me || owner[list[j + 1]] !== en) { list[j] = list[list.length - 2]; list[j + 1] = list[list.length - 1]; list.length -= 2; continue; }
+        const e = list[j + 1], d = (cellX(e) - tx) ** 2 + (cellY(e) - ty) ** 2;
+        if (d < bd) { bd = d; k = j; }
+      }
     }
+    for (let t = 0; k < 0 && t < 8; t++) {
+      if (!list.length) return;
+      const j = ((Math.random() * list.length) / 2 | 0) * 2;
+      if (owner[list[j]] !== me || owner[list[j + 1]] !== en) { list[j] = list[list.length - 2]; list[j + 1] = list[list.length - 1]; list.length -= 2; continue; }
+      k = j;
+    }
+    if (k < 0) return;
+    const e = list[k + 1];
+    capture(e, me);
+    list[k + 1] = list[list.length - 1]; list[k] = list[list.length - 2]; list.length -= 2;
+    // ilerleme: yeni hücrenin komşularını listeye ekle
+    const x = e % GW;
+    const ns = [x > 0 ? e - 1 : -1, x < GW - 1 ? e + 1 : -1, e >= GW ? e - GW : -1, e < GN - GW ? e + GW : -1];
+    for (const q of ns) if (q >= 0 && owner[q] === en) list.push(e, q);
   }
   function tryLanding(w) {
     const A = N[w.a], B = N[w.b];
@@ -384,7 +403,9 @@
     const step = Math.max(1, Math.floor(Math.sqrt(((b[2] - b[0] + 1) * (b[3] - b[1] + 1)) / 3000)));
     for (let y = b[1]; y <= b[3]; y += step) for (let x = b[0]; x <= b[2]; x += step) { const i = y * GW + x; if (owner[i] === def.id && coastCell[i]) cands.push(i); }
     if (!cands.length) return;
-    const ax = cellX(att.capCell >= 0 ? att.capCell : 0), ay = cellY(att.capCell >= 0 ? att.capCell : 0);
+    const tg = att.id === w.a ? w.tgtA : w.tgtB;
+    const ref = tg >= 0 ? tg : att.capCell >= 0 ? att.capCell : 0;
+    const ax = cellX(ref), ay = cellY(ref);
     let best = cands[0], bd = 1e12;
     for (const c of cands) { const d = (cellX(c) - ax) ** 2 + (cellY(c) - ay) ** 2 + Math.random() * 400; if (d < bd) { bd = d; best = c; } }
     const cost = Math.min(att.troops * 0.03, 15000);
@@ -402,7 +423,7 @@
     const x = c % GW, y = (c / GW) | 0, b = A.bbox;
     if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
     if (old >= 0) N[old].cells--;
-    paintCell(c); if (x > 0) paintCell(c - 1); if (x < GW - 1) paintCell(c + 1); if (c >= GW) paintCell(c - GW); if (c < GN - GW) paintCell(c + GW);
+    paintCell(c);
     const city = cityAt.get(c);
     if (city) {
       if (old >= 0) N[old].cities--; A.cities++;
@@ -490,7 +511,8 @@
     for (const w of myWars) {
       const other = w.a === nat.id ? w.b : w.a, dur = G.day - w.start;
       // savunma/saldırı duruşu
-      const mine = w.a === nat.id ? 'stA' : 'stB';
+      const mine = w.a === nat.id ? 'stA' : 'stB', tk = w.a === nat.id ? 'tgtA' : 'tgtB';
+      if (w[tk] < 0) { const cc = N[other].capCell; w[tk] = cc >= 0 && owner[cc] === other ? cc : randomOwnCell(N[other]); }
       w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
       if ((nat.troops < N[other].troops * 0.45 && dur > 15 && Math.random() < 0.2) || (dur > 120 && Math.random() < 0.05)) {
         if (isP(other) && !G.observer) queueOffer({ kind: 'peace', from: nat.id });
@@ -572,11 +594,16 @@
     for (let t = 0; t < 40; t++) { const x = b[0] + ((Math.random() * (b[2] - b[0] + 1)) | 0), y = b[1] + ((Math.random() * (b[3] - b[1] + 1)) | 0), i = y * GW + x; if (owner[i] === nat.id) return i; }
     return nat.capCell >= 0 && owner[nat.capCell] === nat.id ? nat.capCell : -1;
   }
-  function tokenTarget(nat, lists) {
+  function tokenTarget(nat, lists, spears) {
     if (lists.length) {
-      const list = lists[(Math.random() * lists.length) | 0];
+      const li = (Math.random() * lists.length) | 0, list = lists[li], sp = spears && spears[li];
       if (list.length) {
-        const k = ((Math.random() * list.length) / 2 | 0) * 2, c = list[k], e = list[k + 1];
+        let k = ((Math.random() * list.length) / 2 | 0) * 2;
+        if (sp && Math.random() < 0.65) {
+          let bd = 1e12;
+          for (let t = 0; t < 8; t++) { const j = ((Math.random() * list.length) / 2 | 0) * 2, d = (cellX(list[j + 1]) - sp[0]) ** 2 + (cellY(list[j + 1]) - sp[1]) ** 2; if (d < bd) { bd = d; k = j; } }
+        }
+        const c = list[k], e = list[k + 1];
         const back = Math.random() * 5;
         const dx = cellX(c) - cellX(e), dy = cellY(c) - cellY(e);
         return [cellX(c) + dx * back + (Math.random() - 0.5) * 3, cellY(c) + dy * back + (Math.random() - 0.5) * 3];
@@ -588,25 +615,33 @@
   function updateTokenTargets() {
     for (const nat of N) {
       if (!nat.alive) continue;
-      const lists = [];
-      for (const w of G.wars) { if (w.a === nat.id && w.fa.length) lists.push(w.fa); else if (w.b === nat.id && w.fb.length) lists.push(w.fb); }
+      const lists = [], spears = [];
+      for (const w of G.wars) {
+        if (w.a === nat.id && w.fa.length) { lists.push(w.fa); spears.push(w.tgtA >= 0 ? [cellX(w.tgtA), cellY(w.tgtA)] : null); }
+        else if (w.b === nat.id && w.fb.length) { lists.push(w.fb); spears.push(w.tgtB >= 0 ? [cellX(w.tgtB), cellY(w.tgtB)] : null); }
+      }
       const want = tokenCount(nat, lists.length > 0);
       while (nat.tokens.length > want) nat.tokens.pop();
       while (nat.tokens.length < want) {
-        const t = tokenTarget(nat, lists); if (!t) break;
+        const t = tokenTarget(nat, lists, spears); if (!t) break;
         const from = lists.length && nat.capCell >= 0 ? [cellX(nat.capCell), cellY(nat.capCell)] : t;
         nat.tokens.push({ x: from[0] + (Math.random() - 0.5) * 8, y: from[1] + (Math.random() - 0.5) * 8, tx: t[0], ty: t[1] });
       }
-      const re = lists.length ? 0.35 : 0.05;
+      const re = lists.length ? 0.12 : 0.03;
       for (const tk of nat.tokens) {
         const stray = owner[cellAt(tk.tx, tk.ty)] !== nat.id;
-        if (stray || Math.random() < re) { const t = tokenTarget(nat, lists); if (t) { tk.tx = t[0]; tk.ty = t[1]; } }
+        if (stray || Math.random() < re) { const t = tokenTarget(nat, lists, spears); if (t) { tk.tx = t[0]; tk.ty = t[1]; } }
       }
     }
   }
   function moveTokens(dt) {
-    const k = Math.min(1, dt * 1.6 * Math.max(1, G.speed * 0.6));
-    for (const nat of N) for (const t of nat.tokens) { t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k; }
+    // yürüyüş: yavaş ve sabit hızlı ilerleme
+    const sp = dt * Math.sqrt(Math.max(1, Math.min(G.speed, 4)));
+    for (const nat of N) for (const t of nat.tokens) {
+      const dx = t.tx - t.x, dy = t.ty - t.y, d = Math.hypot(dx, dy); if (d < 0.01) continue;
+      const step = Math.min(d, sp * (0.9 + d * 0.12));
+      t.x += (dx / d) * step; t.y += (dy / d) * step;
+    }
   }
 
   // ---------- bayraklar ----------
@@ -638,39 +673,82 @@
       return hsl(nat.hue, s, l);
     });
     natCSS = natRGB.map((c) => css(c));
+    const st = settings.style, a0 = st === 'siyasi' ? 255 : st === 'gece' ? 150 : 112, a1 = st === 'siyasi' ? 255 : a0 + 30;
+    const lift = (c, k) => [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k].map((v) => v | 0);
+    colBase = natRGB.map((c) => pack(c[0], c[1], c[2], a0)); colOcc = natRGB.map((c) => pack(c[0], c[1], c[2], a1));
+    colSel = natRGB.map((c) => { const l = lift(c, 0.25); return pack(l[0], l[1], l[2], Math.min(255, a0 + 40)); });
+    colSelOcc = natRGB.map((c) => { const l = lift(c, 0.25); return pack(l[0], l[1], l[2], Math.min(255, a1 + 40)); });
+  }
+  // Yumuşak sınırlar: her katman pikseli, çevresindeki hücrelerin ağırlıklı oylamasıyla sahibini seçer
+  let ovOwn = null, ovOrg = null, KER = null, colBase = [], colOcc = [], colSel = [], colSelOcc = [];
+  const vCand = new Int32Array(32), vSum = new Float32Array(32);
+  function buildKernel() {
+    KER = []; const R = 1.85;
+    for (let sy = 0; sy < OR; sy++) for (let sx = 0; sx < OR; sx++) {
+      const u = (sx + 0.5) / OR - 0.5, v = (sy + 0.5) / OR - 0.5, l = [];
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const d = Math.hypot(u - dx, v - dy); if (d < R) l.push(dx, dy, (R - d) * (R - d)); }
+      KER.push(l);
+    }
+  }
+  function voteRect(src, dst, x0, y0, x1, y1) {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(OW - 1, x1); y1 = Math.min(OH - 1, y1);
+    for (let y = y0; y <= y1; y++) {
+      const cy = (y / OR) | 0, sy = y - cy * OR, wrow = ((y * CS / OR) | 0) * W;
+      for (let x = x0; x <= x1; x++) {
+        const i = y * OW + x;
+        if (!pixC[wrow + ((x * CS / OR) | 0)]) { dst[i] = -1; continue; }
+        const cx = (x / OR) | 0, ker = KER[sy * OR + (x - cx * OR)];
+        let n = 0;
+        for (let k = 0; k < ker.length; k += 3) {
+          const xx = cx + ker[k], yy = cy + ker[k + 1];
+          if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue;
+          const o = src[yy * GW + xx]; if (o < 0) continue;
+          let j = 0; while (j < n && vCand[j] !== o) j++;
+          if (j === n) { vCand[n] = o; vSum[n] = 0; n++; }
+          vSum[j] += ker[k + 2];
+        }
+        if (!n) { dst[i] = -1; continue; }
+        let best = 0; for (let j = 1; j < n; j++) if (vSum[j] > vSum[best]) best = j;
+        dst[i] = vCand[best];
+      }
+    }
+  }
+  function colorRect(x0, y0, x1, y1) {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(OW - 1, x1); y1 = Math.min(OH - 1, y1);
+    const pol = settings.style === 'siyasi';
+    const lineStrong = pol ? pack(30, 30, 30, 210) : pack(255, 255, 255, 235);
+    const lineWeak = pol ? pack(30, 30, 30, 90) : pack(255, 255, 255, 115);
+    const sel = UI.sel;
+    for (let y = y0; y <= y1; y++) {
+      let i = y * OW + x0;
+      for (let x = x0; x <= x1; x++, i++) {
+        const o = ovOwn[i];
+        if (o < 0) { ovBuf[i] = 0; continue; }
+        const r = x < OW - 1 ? ovOwn[i + 1] : -1, b = y < OH - 1 ? ovOwn[i + OW] : -1;
+        if ((r >= 0 && r !== o) || (b >= 0 && b !== o)) { ovBuf[i] = lineStrong; continue; }
+        const g = ovOrg[i], gr = x < OW - 1 ? ovOrg[i + 1] : -1, gb = y < OH - 1 ? ovOrg[i + OW] : -1;
+        if ((gr >= 0 && gr !== g) || (gb >= 0 && gb !== g)) { ovBuf[i] = lineWeak; continue; }
+        const occ = g !== N[o].ci;
+        ovBuf[i] = o === sel ? (occ ? colSelOcc[o] : colSel[o]) : (occ ? colOcc[o] : colBase[o]);
+      }
+    }
+    for (let ty = y0 >> 7; ty <= y1 >> 7; ty++) for (let tx = x0 >> 7; tx <= x1 >> 7; tx++) { const t = ty * TW + tx; if (!tileDirty[t]) { tileDirty[t] = 1; dirtyList.push(t); } }
   }
   function paintCell(c) {
-    const o = owner[c]; const cx = c % GW, cy = (c / GW) | 0;
-    let col = 0, edgeR = 0, edgeB = 0;
-    if (o >= 0) {
-      const rgb = natRGB[o], st = settings.style;
-      const occupied = cellC[c] !== N[o].ci;
-      let a = st === 'siyasi' ? 255 : st === 'gece' ? 150 : 112;
-      if (occupied && st !== 'siyasi') a = Math.min(255, a + 30);
-      let r = rgb[0], g = rgb[1], b = rgb[2];
-      if (UI.sel >= 0 && o === UI.sel) { r += (255 - r) * 0.25; g += (255 - g) * 0.25; b += (255 - b) * 0.25; a = Math.min(255, a + 40); }
-      col = pack(r | 0, g | 0, b | 0, a);
-      const rn = cx < GW - 1 ? c + 1 : -1, bn = cy < GH - 1 ? c + GW : -1;
-      if (rn >= 0 && owner[rn] >= 0) { if (owner[rn] !== o) edgeR = 2; else if (cellC[rn] !== cellC[c]) edgeR = 1; }
-      if (bn >= 0 && owner[bn] >= 0) { if (owner[bn] !== o) edgeB = 2; else if (cellC[bn] !== cellC[c]) edgeB = 1; }
-    }
-    const lineStrong = settings.style === 'siyasi' ? pack(30, 30, 30, 210) : pack(255, 255, 255, 235);
-    const lineWeak = settings.style === 'siyasi' ? pack(30, 30, 30, 90) : pack(255, 255, 255, 120);
-    const eR = edgeR === 2 ? lineStrong : edgeR === 1 ? lineWeak : col, eB = edgeB === 2 ? lineStrong : edgeB === 1 ? lineWeak : col;
-    const ox = cx * OR, oy = cy * OR;
-    let k = oy * OW + ox;
-    for (let yy = 0; yy < OR; yy++, k += OW) {
-      if (yy === OR - 1) { for (let xx = 0; xx < OR - 1; xx++) ovBuf[k + xx] = eB; ovBuf[k + OR - 1] = edgeR === 2 || edgeB === 2 ? lineStrong : edgeR ? eR : eB; }
-      else { for (let xx = 0; xx < OR - 1; xx++) ovBuf[k + xx] = col; ovBuf[k + OR - 1] = eR; }
-    }
-    const t = (oy >> 7) * TW + (ox >> 7);
-    if (!tileDirty[t]) { tileDirty[t] = 1; dirtyList.push(t); }
+    if (!ovOwn) return;
+    const cx = c % GW, cy = (c / GW) | 0;
+    const x0 = (cx - 2) * OR, y0 = (cy - 2) * OR, x1 = (cx + 3) * OR - 1, y1 = (cy + 3) * OR - 1;
+    voteRect(owner, ovOwn, x0, y0, x1, y1);
+    colorRect(x0 - 1, y0 - 1, x1, y1);
   }
-  function paintNation(id) { const b = N[id].bbox; for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) { paintCell(i); if (x > 0) paintCell(i - 1); if (y > 0) paintCell(i - GW); } } }
+  function paintNation(id) { if (!ovOwn) return; const b = N[id].bbox; colorRect(b[0] * OR - OR, b[1] * OR - OR, (b[2] + 2) * OR, (b[3] + 2) * OR); }
   function paintAll() {
     if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = OW; ovCv.height = OH; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(OW, OH); ovBuf = new Uint32Array(ovImg.data.buffer); }
-    computeColors(); ovBuf.fill(0);
-    for (let i = 0; i < GN; i++) paintCell(i);
+    if (!KER) buildKernel();
+    if (!ovOrg) { ovOrg = new Int16Array(OW * OH); voteRect(cellC, ovOrg, 0, 0, OW - 1, OH - 1); ovOwn = new Int16Array(OW * OH); }
+    computeColors();
+    voteRect(owner, ovOwn, 0, 0, OW - 1, OH - 1);
+    colorRect(0, 0, OW - 1, OH - 1);
     for (const t of dirtyList) tileDirty[t] = 0; dirtyList.length = 0; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
   }
   function flushOverlay() {
@@ -890,6 +968,18 @@
     // patlamalar
     for (const f of fx) { if (!f.on) continue; ctx.globalAlpha = f.life / f.max; ctx.fillStyle = f.c; const r = f.r * Math.max(2, cz * 1.5); ctx.fillRect(SX(f.x) - r / 2, SY(f.y) - r / 2, r, r); }
     ctx.globalAlpha = 1;
+    // saldırı hedefleri
+    if (G.player >= 0 && !G.observer) {
+      const pulse = (time / 400) % 1;
+      for (const w of G.wars) {
+        const tg = w.a === G.player ? w.tgtA : w.b === G.player ? w.tgtB : -1; if (tg < 0) continue;
+        const x = SX(cellX(tg)), y = SY(cellY(tg));
+        ctx.strokeStyle = 'rgba(255,60,50,.95)'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(x, y, 10, 0, 6.283); ctx.moveTo(x - 16, y); ctx.lineTo(x - 5, y); ctx.moveTo(x + 5, y); ctx.lineTo(x + 16, y); ctx.moveTo(x, y - 16); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 16); ctx.stroke();
+        ctx.strokeStyle = `rgba(255,60,50,${1 - pulse})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10 + pulse * 18, 0, 6.283); ctx.stroke();
+        ctx.font = 'bold 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText('HEDEF', x, y - 22); ctx.fillStyle = '#fff'; ctx.fillText('HEDEF', x, y - 22);
+      }
+    }
     // füze hedefleme
     if (UI.mode === 'missile' && UI.aim) { ctx.strokeStyle = '#ff4d3d'; ctx.lineWidth = 2; const x = UI.aim[0], y = UI.aim[1]; ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.283); ctx.moveTo(x - 20, y); ctx.lineTo(x + 20, y); ctx.moveTo(x, y - 20); ctx.lineTo(x, y + 20); ctx.stroke(); }
   }
@@ -920,7 +1010,7 @@
         for (const c of cities) if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2);
         needRender = true;
       }
-      if (G.wars.length || running) moveTokens(dt);
+      if (G.wars.length || running) { moveTokens(dt); if (G.wars.length) needRender = true; }
       if (updateFx(dt)) needRender = true;
       for (let k = 0; k < 3 && labelQ.length; k++) { buildLabel(labelQ.shift()); needRender = true; }
       if (camAnim.on) {
@@ -1004,7 +1094,7 @@
     if (mine) {
       h += '<div class="sec">Ordu</div><div class="grid2">' + RECRUIT.map(([t, c], i) => `<button data-act="rec" data-i="${i}" ${!G.sandbox && nat.money < c ? 'disabled' : ''}>+${num(t)} 🪖<small>${G.sandbox ? 'ücretsiz' : num(c) + ' 💰'}</small></button>`).join('') + '</div>';
       h += `<div class="grid2"><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${!G.sandbox && (nat.money < MISSILE_COST || nat.mslCd > 0) ? 'disabled' : ''}>🚀 Füze<small>${nat.mslCd > 0 && !G.sandbox ? nat.mslCd + ' gün' : G.sandbox ? 'sınırsız' : num(MISSILE_COST) + ' 💰'}</small></button><button data-act="diplo">🤝 Diplomasi</button></div>`;
-      h += '<p class="tip">Saldırmak için haritada bir ülkeye dokun ve "Savaş İlan Et"e bas. Askerlerin cephede bayraklarıyla ilerler.</p>';
+      h += '<p class="tip">Saldırmak için bir ülkeye dokun ve "Savaş İlan Et"e bas. Savaştayken düşman toprağında bir yere dokun: askerlerin oraya ilerler ve orayı alır 🎯</p>';
     } else if (!G.observer && G.player >= 0 && N[G.player].alive) {
       const r = relOf(G.player, o), tr = G.truce[G.player * G.n + o];
       h += '<div class="grid2">';
@@ -1038,7 +1128,8 @@
     if (act === 'war') {
       if (G.truce[me * G.n + o] > 0 && !G.sandbox) { toast('Ateşkes sürüyor.'); return; }
       if (relOf(me, o) === ALLY) setRel(me, o, PEACE);
-      declareWar(me, o);
+      const w = declareWar(me, o);
+      if (w && UI.lastTap >= 0 && owner[UI.lastTap] === o) { if (w.a === me) w.tgtA = UI.lastTap; else w.tgtB = UI.lastTap; }
     } else if (act === 'peace') { if (G.sandbox || aiAcceptsPeace(o, me)) makePeace(me, o); else toast(`${nm(o)} barış teklifini reddetti.`); }
     else if (act === 'ally') { if (relOf(me, o) === PEACE && (G.sandbox || G.op[o * G.n + me] > -5 && N[o].troops < N[me].troops * 3 && Math.random() < 0.6)) { setRel(me, o, ALLY); addLog(`🤝 ${nm(me)} ve ${nm(o)} ittifak kurdu.`, 'good'); } else toast(`${nm(o)} ittifakı reddetti.`); }
     else if (act === 'break') { setRel(me, o, PEACE); G.op[o * G.n + me] -= 40; addLog(`💔 ${nm(o)} ile ittifak bozuldu.`, 'war'); }
@@ -1141,7 +1232,7 @@
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
       <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
       <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
-      <p><b>Savaş:</b> Bir ülkeye dokun, "Savaş İlan Et"e bas. Kuvvet oranı cephenin hızını ve kayıpları belirler. Her savaş için ⚔️ Saldırı ya da 🛡️ Savunma duruşu seçebilirsin. Kara sınırı yoksa ordu deniz yoluyla çıkarma yapar.</p>
+      <p><b>Savaş:</b> Bir ülkeye dokun, "Savaş İlan Et"e bas. Kuvvet oranı cephenin hızını ve kayıpları belirler. <b>Hedef:</b> Savaştayken düşman toprağında istediğin yere dokun; askerlerin o noktaya doğru kol halinde ilerler ve orayı ele geçirir. Her savaş için ⚔️ Saldırı ya da 🛡️ Savunma duruşu seçebilirsin. Kara sınırı yoksa ordu deniz yoluyla çıkarma yapar.</p>
       <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
       <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
       <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>
@@ -1257,7 +1348,7 @@
       d.nations.forEach((a, k) => Object.assign(N[k], { troops: a[0], money: a[1], alive: !!a[2], cas: a[3], morale: a[4], capLost: !!a[5], mslCd: a[6] }));
       Object.assign(G, { day: d.day, speed: d.speed || 1, player: d.player, phase: d.phase });
       G.rel = Int8Array.from(d.rel); G.truce = Int16Array.from(d.truce); G.op = Float32Array.from(d.op);
-      G.wars = d.wars.map(([a, b, ca, cb, st, sa, sb]) => ({ a, b, fa: [], fb: [], progA: 0, progB: 0, casA: ca, casB: cb, start: st, landT: 2, shipsA: [], shipsB: [], stA: sa, stB: sb }));
+      G.wars = d.wars.map(([a, b, ca, cb, st, sa, sb]) => ({ a, b, tgtA: -1, tgtB: -1, fa: [], fb: [], progA: 0, progB: 0, casA: ca, casB: cb, start: st, landT: 2, shipsA: [], shipsB: [], stA: sa, stB: sb }));
       reindexWars();
       for (const nat of N) nat.cities = 0;
       for (const c of cities) { const o = owner[c.cell]; if (o >= 0) N[o].cities++; c.lost = o !== c.orig; }
@@ -1344,6 +1435,13 @@
       if (!launchMissile(G.player, c)) toast('Füze hazır değil.');
       UI.dirtyPanel = true; return;
     }
+    if (o >= 0 && G.player >= 0 && !G.observer && relOf(G.player, o) === WAR) {
+      const w = findWar(G.player, o);
+      if (w) { if (w.a === G.player) { w.tgtA = c; w.stA = 'off'; } else { w.tgtB = c; w.stB = 'off'; } UI.tgtFx = 1; G.frontT = 0; updateTokenTargets(); toast(`🎯 Hedef: ${nm(o)} — askerler oraya ilerliyor`); sfx('click'); }
+      if (UI.sel !== o) select(o);
+      needRender = true; return;
+    }
+    UI.lastTap = c;
     select(o === UI.sel ? -1 : o);
   }
   window.addEventListener('keydown', (e) => {
