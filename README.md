@@ -1,3 +1,12 @@
+## v2.0 — Modern Cephe (varsayılan mod)
+
+- Gerçek dünya haritası küçük kare hücrelere bölünür; savaşta cephe hücre hücre ilerler, işgal edilen topraklar saldıranın rengine boyanır.
+- Uydu görünümlü arazi (çöl, orman, kar, dağ gölgesi); harita stili seçilebilir: Uydu / Siyasi / Gece.
+- Büyük kıvrımlı ülke adları, şehirler ve "… ele geçirildi" etiketleri.
+- Askerler ülke bayraklarıyla cephede gösterilir; ordu büyüklüğü büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).
+- KAYIPLAR panelleri, füzeler (turuncu iz), donanma gemileri, deniz yoluyla çıkarma, başkent düşünce moral kaybı, teslim olma ve ilhak.
+- Modlar: Komutan, Kum Havuzu, Gözlemci. Önceki bölge tabanlı oyun "Klasik Mod" olarak `classic.html` içinde duruyor.
+
 # Savage Front — Modern Savaş Stratejisi
 
 Gerçek zamanlı, mobil uyumlu modern savaş strateji oyunu (HTML5 Canvas, bağımlılıksız).

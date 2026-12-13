@@ -1566,6 +1566,7 @@
         <button data-act="newobs">👁️ Gözlemci Modu</button>
         <button data-act="settings">⚙️ Ayarlar</button>
         <button data-act="help">❓ Nasıl Oynanır</button>
+        <a class="btnlink" href="index.html">🎯 Modern Cephe Moduna Dön</a>
       </div><p class="ver">v1.1 · Gerçek dünya haritası · Çevrimdışı oynanır</p>`, 'main');
   }
   function optRow(label, key, items) {

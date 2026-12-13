@@ -1,0 +1,1355 @@
+/* Savage Front — Modern Cephe
+ * Gerçek dünya haritasında hücre tabanlı cephe savaşı.
+ * Performans: arazi bir kez çizilir; ülke katmanı hücre bazında yalnızca değişen yerlerde güncellenir;
+ * ülke adları önceden çizilmiş kıvrımlı metin önbelleğidir; birlikler nesne havuzundadır.
+ */
+'use strict';
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const WD = window.WORLD;
+  const W = WD.w, H = WD.h;
+  const CS = 2, GW = (W / CS) | 0, GH = (H / CS) | 0, GN = GW * GH;
+  const PEACE = 0, WAR = 1, ALLY = 2;
+  const SAVE_KEY = 'modernfront_save_v1', SET_KEY = 'modernfront_settings_v1';
+  const NF = new Intl.NumberFormat('tr-TR');
+  const num = (n) => NF.format(Math.max(0, Math.round(n)));
+  const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const RECRUIT = [[10000, 500], [50000, 2300]];
+  const MISSILE_COST = 800;
+
+  // Yaklaşık aktif asker sayıları (bin) — kamuya açık genel tahminlerden yuvarlanmıştır
+  const ARMY = {
+    US: 1330, CN: 2035, IN: 1455, RU: 1320, KP: 1280, PK: 654, KR: 500, IR: 610, VN: 482, EG: 438, TR: 355, MM: 406, ID: 395, CO: 293, TH: 361, BR: 366,
+    FR: 203, JP: 247, SA: 257, MX: 277, DZ: 130, UA: 800, IL: 170, IQ: 193, PL: 202, DE: 181, GB: 150, IT: 165, ES: 133, GR: 142, AZ: 67, AM: 43, GE: 20,
+    SY: 170, MA: 196, ET: 162, NG: 143, AF: 150, ER: 200, BY: 63, KZ: 39, UZ: 48, VE: 123, AR: 72, PE: 81, CL: 77, CA: 68, AU: 58, PH: 145, MY: 113,
+    BD: 163, LK: 255, SD: 104, CU: 49, JO: 100, YE: 40, AE: 63, OM: 43, KW: 17, LY: 32, TN: 36, RO: 81, BG: 37, RS: 28, HU: 33, CZ: 26, SE: 24, NO: 23,
+    FI: 24, DK: 15, NL: 33, BE: 23, AT: 16, CH: 21, PT: 27, IE: 9, TW: 169, NP: 96, KH: 124, LA: 29, MN: 10, TM: 36, KG: 11, TJ: 9, ZA: 73, AO: 107,
+    CD: 134, KE: 24, TZ: 27, UG: 45, SS: 185, SO: 20, ZW: 29, MZ: 11, CM: 25, ML: 21, NE: 33, TD: 35, BF: 11, SN: 13, GH: 16, CI: 27, LB: 60, QA: 17,
+    EC: 41, BO: 34, PY: 14, UY: 22, NZ: 9, PG: 4, HR: 15, BA: 10, AL: 7, MK: 8, SI: 7, SK: 16, LT: 23, LV: 7, EE: 7, MD: 5, IS: 1, GL: 1,
+  };
+  // Büyük şehirler [ad, enlem, boylam] (başkentler veriden otomatik eklenir)
+  const CITIES = [
+    ['İstanbul', 41.01, 28.98], ['İzmir', 38.42, 27.14], ['Bursa', 40.19, 29.06], ['Antalya', 36.9, 30.7], ['Adana', 37.0, 35.32], ['Konya', 37.87, 32.48], ['Samsun', 41.29, 36.33],
+    ['Trabzon', 41.0, 39.72], ['Erzurum', 39.9, 41.27], ['Diyarbakır', 37.91, 40.24], ['Van', 38.5, 43.38], ['Gaziantep', 37.07, 37.38], ['Batum', 41.64, 41.63], ['Kutaisi', 42.27, 42.7],
+    ['Gence', 40.68, 46.36], ['Tebriz', 38.08, 46.29], ['Meşhed', 36.3, 59.6], ['İsfahan', 32.65, 51.67], ['Şiraz', 29.6, 52.53], ['Ahvaz', 31.32, 48.67], ['Musul', 36.34, 43.13],
+    ['Basra', 30.5, 47.8], ['Kerkük', 35.47, 44.39], ['Erbil', 36.19, 44.01], ['Halep', 36.2, 37.16], ['Humus', 34.73, 36.72], ['Lazkiye', 35.52, 35.78], ['St. Petersburg', 59.93, 30.36],
+    ['Novosibirsk', 55.03, 82.92], ['Yekaterinburg', 56.84, 60.6], ['Kazan', 55.79, 49.12], ['Soçi', 43.6, 39.73], ['Rostov', 47.23, 39.7], ['Volgograd', 48.7, 44.5], ['Murmansk', 68.97, 33.08],
+    ['Vladivostok', 43.12, 131.9], ['Irkutsk', 52.29, 104.3], ['Omsk', 54.99, 73.37], ['Krasnoyarsk', 56.01, 92.85], ['Yakutsk', 62.03, 129.73], ['Grozni', 43.32, 45.69], ['Kaliningrad', 54.71, 20.51],
+    ['Harkov', 49.99, 36.23], ['Odessa', 46.48, 30.72], ['Lviv', 49.84, 24.03], ['Dnipro', 48.46, 35.05], ['Sivastopol', 44.6, 33.52], ['New York', 40.71, -74.0], ['Los Angeles', 34.05, -118.24],
+    ['Chicago', 41.88, -87.63], ['Houston', 29.76, -95.37], ['Miami', 25.76, -80.19], ['Seattle', 47.6, -122.33], ['San Francisco', 37.77, -122.42], ['Denver', 39.74, -104.99], ['Dallas', 32.78, -96.8],
+    ['Atlanta', 33.75, -84.39], ['Anchorage', 61.22, -149.9], ['Boston', 42.36, -71.06], ['Toronto', 43.65, -79.38], ['Montreal', 45.5, -73.57], ['Vancouver', 49.28, -123.12], ['Calgary', 51.05, -114.07],
+    ['Winnipeg', 49.9, -97.14], ['Guadalajara', 20.67, -103.35], ['Monterrey', 25.69, -100.32], ['Tijuana', 32.51, -117.04], ['São Paulo', -23.55, -46.63], ['Rio de Janeiro', -22.91, -43.17],
+    ['Manaus', -3.12, -60.02], ['Salvador', -12.97, -38.5], ['Fortaleza', -3.73, -38.52], ['Porto Alegre', -30.03, -51.23], ['Córdoba', -31.42, -64.18], ['Mendoza', -32.89, -68.84],
+    ['Antofagasta', -23.65, -70.4], ['Medellín', 6.24, -75.58], ['Maracaibo', 10.65, -71.64], ['Manchester', 53.48, -2.24], ['Glasgow', 55.86, -4.25], ['Marsilya', 43.3, 5.37], ['Lyon', 45.76, 4.84],
+    ['Bordeaux', 44.84, -0.58], ['Hamburg', 53.55, 9.99], ['Münih', 48.14, 11.58], ['Köln', 50.94, 6.96], ['Frankfurt', 50.11, 8.68], ['Milano', 45.46, 9.19], ['Napoli', 40.85, 14.27],
+    ['Palermo', 38.12, 13.36], ['Barselona', 41.39, 2.17], ['Sevilla', 37.39, -5.98], ['Valensiya', 39.47, -0.38], ['Krakov', 50.06, 19.94], ['Gdansk', 54.35, 18.65], ['Selanik', 40.64, 22.94],
+    ['Varna', 43.21, 27.91], ['Köstence', 44.17, 28.63], ['Kluj', 46.77, 23.6], ['İskenderiye', 31.2, 29.92], ['Asvan', 24.09, 32.9], ['Cidde', 21.49, 39.19], ['Mekke', 21.39, 39.86],
+    ['Dammam', 26.43, 50.1], ['Mumbai', 19.08, 72.88], ['Kalküta', 22.57, 88.36], ['Chennai', 13.08, 80.27], ['Bangalore', 12.97, 77.59], ['Haydarabad', 17.39, 78.49], ['Şanghay', 31.23, 121.47],
+    ['Guangzhou', 23.13, 113.26], ['Chengdu', 30.57, 104.07], ['Wuhan', 30.59, 114.31], ['Urumçi', 43.83, 87.62], ['Kaşgar', 39.47, 75.99], ['Harbin', 45.8, 126.53], ['Lhasa', 29.65, 91.12],
+    ["Xi'an", 34.34, 108.94], ['Osaka', 34.69, 135.5], ['Sapporo', 43.06, 141.35], ['Fukuoka', 33.59, 130.4], ['Busan', 35.18, 129.08], ['Karaçi', 24.86, 67.0], ['Lahor', 31.55, 74.34],
+    ['Kandahar', 31.61, 65.71], ['Herat', 34.35, 62.2], ['Almatı', 43.24, 76.89], ['Semerkant', 39.65, 66.96], ['Surabaya', -7.25, 112.75], ['Medan', 3.6, 98.67], ['Sidney', -33.87, 151.21],
+    ['Melbourne', -37.81, 144.96], ['Perth', -31.95, 115.86], ['Brisbane', -27.47, 153.03], ['Darwin', -12.46, 130.84], ['Lagos', 6.52, 3.38], ['Johannesburg', -26.2, 28.05], ['Cape Town', -33.92, 18.42],
+    ['Durban', -29.86, 31.02], ['Oran', 35.7, -0.63], ['Kazablanka', 33.57, -7.59], ['Bingazi', 32.12, 20.07], ['Mombasa', -4.04, 39.67], ['Lubumbashi', -11.66, 27.48], ['Tel Aviv', 32.09, 34.78],
+    ['Dubai', 25.2, 55.27], ['Novorossiysk', 44.72, 37.77], ['Arhangelsk', 64.54, 40.54], ['Norilsk', 69.35, 88.2], ['Habarovsk', 48.48, 135.08],
+  ];
+
+  // ---------- yardımcılar ----------
+  function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function hsl(h, s, l) {
+    h = (((h % 360) + 360) % 360) / 360;
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = (t) => { if (t < 0) t += 1; if (t > 1) t -= 1; if (t < 1 / 6) return p + (q - p) * 6 * t; if (t < 0.5) return q; if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6; return p; };
+    return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
+  }
+  const css = (c, a) => (a == null ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
+  function makeNoise(rand) {
+    const perm = new Uint8Array(512), val = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { perm[i] = i; val[i] = rand(); }
+    for (let i = 255; i > 0; i--) { const j = (rand() * (i + 1)) | 0; const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+    function n2(x, y) {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, X = xi & 255, Y = yi & 255;
+      const a = val[perm[perm[X] + Y]], b = val[perm[perm[X + 1] + Y]], c = val[perm[perm[X] + Y + 1]], d = val[perm[perm[X + 1] + Y + 1]];
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+    return (x, y, oct) => { let s = 0, amp = 1, f = 1, nrm = 0; for (let i = 0; i < oct; i++) { s += n2(x * f + i * 17.3, y * f + i * 9.1) * amp; nrm += amp; amp *= 0.5; f *= 2.03; } return s / nrm; };
+  }
+  // Miller projeksiyonu (tools/build-world.js ile aynı)
+  const LON0 = -170, LAT_TOP = 83, LAT_BOT = -56;
+  const millerY = (lat) => 1.25 * Math.log(Math.tan(Math.PI / 4 + 0.4 * (lat * Math.PI) / 180));
+  const MY0 = millerY(LAT_TOP), MY1 = millerY(LAT_BOT);
+  const projX = (lon) => ((((lon - LON0) % 360) + 360) % 360) / 360 * W;
+  const projY = (lat) => ((MY0 - millerY(lat)) / (MY0 - MY1)) * H;
+  const latOf = (y) => { const m = MY0 - (y / H) * (MY0 - MY1); return ((Math.atan(Math.exp(m / 1.25)) - Math.PI / 4) / 0.4) * 180 / Math.PI; };
+  const lonOf = (x) => { let l = LON0 + (x / W) * 360; if (l > 180) l -= 360; return l; };
+
+  // ---------- ayarlar ----------
+  const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  if (!STYLES[settings.style]) settings.style = 'uydu';
+  const saveSettings = () => store.set(SET_KEY, JSON.stringify(settings));
+
+  // ---------- statik harita ----------
+  const pixC = new Uint8Array(W * H); // ülke indeksi + 1
+  { let i = 0; const r = WD.rle; for (let k = 0; k < r.length; k += 2) { pixC.fill(r[k], i, i + r[k + 1]); i += r[k + 1]; } }
+  const cellC = new Int16Array(GN).fill(-1); // hücrenin orijinal ülkesi (WD.c indeksi)
+  for (let cy = 0; cy < GH; cy++) for (let cx = 0; cx < GW; cx++) {
+    const i0 = cy * CS * W + cx * CS, a = pixC[i0], b = pixC[i0 + 1], c = pixC[i0 + W], d = pixC[i0 + W + 1];
+    const cnt = (a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0) + (d ? 1 : 0);
+    if (cnt < 2) continue;
+    let v = a || b || c || d;
+    if (a && (a === b || a === c || a === d)) v = a; else if (b && (b === c || b === d)) v = b; else if (c && c === d) v = c;
+    cellC[cy * GW + cx] = v - 1;
+  }
+  const coastCell = new Uint8Array(GN);
+  for (let i = 0; i < GN; i++) {
+    if (cellC[i] < 0) continue;
+    const x = i % GW;
+    if ((x > 0 && cellC[i - 1] < 0) || (x < GW - 1 && cellC[i + 1] < 0) || (i >= GW && cellC[i - GW] < 0) || (i < GN - GW && cellC[i + GW] < 0)) coastCell[i] = 1;
+  }
+  const cellX = (c) => (c % GW) * CS + CS / 2, cellY = (c) => ((c / GW) | 0) * CS + CS / 2;
+  const cellAt = (wx, wy) => { const cx = Math.floor(wx / CS), cy = Math.floor(wy / CS); if (cx < 0 || cy < 0 || cx >= GW || cy >= GH) return -1; return cy * GW + cx; };
+
+  // arazi (uydu benzeri) — bir kez üretilir
+  let terrainCv = null;
+  function buildTerrain() {
+    const rand = mulberry32(20260101), nz = makeNoise(rand), nm = makeNoise(rand);
+    const N = W * H;
+    // kıyıdan uzaklık (su için derinlik)
+    const dist = new Uint16Array(N);
+    for (let i = 0; i < N; i++) dist[i] = pixC[i] ? 0 : 9999;
+    for (let y = 1; y < H; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (dist[i]) dist[i] = Math.min(dist[i], dist[i - 1] + 3, dist[i - W] + 3, dist[i - W - 1] + 4, dist[i - W + 1] + 4); }
+    for (let y = H - 2; y >= 0; y--) for (let x = W - 2; x > 0; x--) { const i = y * W + x; if (dist[i]) dist[i] = Math.min(dist[i], dist[i + 1] + 3, dist[i + W] + 3, dist[i + W + 1] + 4, dist[i + W - 1] + 4); }
+    // yükselti
+    const h = new Float32Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (dist[i] < 6) h[i] = nz(x / 48, y / 48, 5); }
+    const DRY = [[23, 10, 9, 25, 1], [23, 47, 8, 12, 1], [32, 60, 6, 12, 0.85], [27, 71, 4, 5, 0.7], [41, 95, 5, 18, 0.9], [46, 62, 6, 16, 0.55], [33, -112, 6, 8, 0.8], [28, -105, 5, 6, 0.6],
+      [-23, -69, 7, 3, 0.9], [-45, -69, 6, 4, 0.5], [-24, 20, 6, 7, 0.75], [-25, 133, 9, 17, 0.9], [8, 46, 5, 6, 0.6], [17, 0, 5, 25, 0.6]];
+    const greenIdx = WD.c.findIndex((c) => c[1] === 'GL') + 1;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d'); const img = cx.createImageData(W, H); const d = img.data;
+    const latRow = new Float32Array(H); for (let y = 0; y < H; y++) latRow[y] = latOf(y + 0.5);
+    for (let y = 0; y < H; y++) {
+      const lat = latRow[y], alat = Math.abs(lat);
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, o = i * 4;
+        let r, g, b;
+        if (!pixC[i]) {
+          const t = clamp(Math.sqrt(dist[i] / 90), 0, 1), wv = (nz(x / 9, y / 9, 2) - 0.5) * 5;
+          r = lerp(30, 10, t) + wv; g = lerp(78, 36, t) + wv; b = lerp(108, 70, t) + wv;
+        } else {
+          const lon = lonOf(x);
+          let dry = 0;
+          for (const [la, lo, rl, ro, s] of DRY) { const dl = (lat - la) / rl, dn = (lon - lo) / ro; const v = Math.exp(-(dl * dl + dn * dn)) * s; if (v > dry) dry = v; }
+          const m = nm(x / 120, y / 120, 3);
+          dry = clamp(dry * 1.35 - 0.12 + (m - 0.5) * 0.7, 0, 1);
+          let gr;
+          if (alat < 15) gr = [36, 92, 40]; else if (alat < 42) gr = [78, 112, 52]; else if (alat < 58) gr = [52, 92, 44]; else gr = [96, 108, 80];
+          r = lerp(gr[0], 206, dry); g = lerp(gr[1], 176, dry); b = lerp(gr[2], 124, dry);
+          if (alat > 60) { const t = clamp((alat - 60) / 14, 0, 1); r = lerp(r, 170, t); g = lerp(g, 172, t); b = lerp(b, 160, t); }
+          if (alat > 72 || pixC[i] === greenIdx) { r = 228; g = 234; b = 240; }
+          const hh = h[i], mt = clamp((hh - 0.56) * 4, 0, 1);
+          r = lerp(r, 128, mt * 0.6); g = lerp(g, 110, mt * 0.6); b = lerp(b, 88, mt * 0.6);
+          if (hh > 0.7 && alat > 25) { const t = clamp((hh - 0.7) * 8, 0, 1); r = lerp(r, 235, t); g = lerp(g, 235, t); b = lerp(b, 238, t); }
+          const sh = x > 0 && y > 0 && x < W - 1 && y < H - 1 ? (h[i - W - 1] - h[i + W + 1]) * 7 : 0;
+          const k = 1 + clamp(sh, -0.35, 0.35);
+          r *= k; g *= k; b *= k;
+        }
+        d[o] = clamp(r, 0, 255); d[o + 1] = clamp(g, 0, 255); d[o + 2] = clamp(b, 0, 255); d[o + 3] = 255;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+    terrainCv = cv;
+  }
+
+  // ---------- oyun durumu ----------
+  let G = null, N = [];
+  let owner = new Int16Array(GN);
+  let warOf = null; // [a*n+b] -> war index + 1
+  const UI = { sel: -1, mode: 'none', modal: false, panelHTML: '', dirtyPanel: true, dirtyTop: true, panelT: 0, topT: 0, offers: [], toastOffer: null, focusWar: -1 };
+  const cam = { x: 0, y: 0, z: 1, min: 0.5, max: 12 };
+  let needRender = true, shake = 0;
+
+  const relOf = (a, b) => G.rel[a * G.n + b];
+  function setRel(a, b, v) { G.rel[a * G.n + b] = v; G.rel[b * G.n + a] = v; }
+  const isP = (i) => i >= 0 && G && i === G.player;
+  const nm = (i) => (i >= 0 ? N[i].name : '—');
+
+  function newState(o) {
+    const rand = mulberry32((o.seed ^ 0x2545f491) >>> 0);
+    const present = new Map();
+    for (let i = 0; i < GN; i++) { const c = cellC[i]; if (c >= 0 && !present.has(c)) present.set(c, 0); }
+    const list = Array.from(present.keys()).sort((a, b) => a - b);
+    N = list.map((ci, id) => {
+      present.set(ci, id);
+      const info = WD.c[ci];
+      return { id, ci, a2: info[1], name: info[0], cap: info[4] || info[0], hue: (id * 137.508 + 10) % 360, alive: true, troops: 0, base: 0, money: 1500, cells: 0, startCells: 0,
+        cities: 0, cas: 0, morale: 1, capLost: false, aggr: 0.6 + rand() * 0.8, mslCd: 10, bbox: [GW, GH, 0, 0], tokens: [], label: null, labelCells: 0, capCell: -1, frontLen: 0, nbrs: [] };
+    });
+    const n = N.length;
+    for (let i = 0; i < GN; i++) {
+      const c = cellC[i];
+      if (c < 0) { owner[i] = -1; continue; }
+      const id = present.get(c); owner[i] = id;
+      const nat = N[id]; nat.cells++;
+      const x = i % GW, y = (i / GW) | 0, b = nat.bbox;
+      if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+    }
+    for (const nat of N) {
+      nat.startCells = nat.cells;
+      const k = ARMY[nat.a2] != null ? ARMY[nat.a2] : clamp(Math.round(Math.sqrt(nat.cells) * 1.3), 3, 60);
+      nat.base = nat.troops = Math.max(1000, k * 1000);
+      nat.money = 1000 + Math.round(nat.cells * 2);
+    }
+    G = {
+      seed: o.seed, difficulty: o.difficulty || 'normal', observer: !!o.observer, sandbox: !!o.sandbox, demo: !!o.demo,
+      day: 0, dayFrac: 0, speed: o.demo ? 2 : 1, player: -1, phase: (o.observer || o.demo) ? 'play' : 'pick', over: false,
+      n, rel: new Int8Array(n * n), truce: new Int16Array(n * n), op: new Float32Array(n * n), nbr: new Uint8Array(n * n),
+      wars: [], frontT: 0, landCells: 0,
+    };
+    for (let i = 0; i < GN; i++) if (owner[i] >= 0) G.landCells++;
+    warOf = new Int32Array(n * n);
+    initCities();
+    computeNbrs();
+  }
+
+  // şehirler
+  let cities = [];
+  function initCities() {
+    cities = [];
+    const seen = new Set();
+    const add = (name, x, y, capital) => {
+      let c = cellAt(x, y);
+      if (c < 0 || owner[c] < 0) { // en yakın kara hücresi
+        let best = -1, bd = 1e9; const cx = Math.floor(x / CS), cy = Math.floor(y / CS);
+        for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const xx = cx + dx, yy = cy + dy; if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue; const k = yy * GW + xx; if (owner[k] >= 0 && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = k; } }
+        c = best;
+      }
+      if (c < 0 || seen.has(c)) return null;
+      seen.add(c);
+      const city = { name, x, y, cell: c, orig: owner[c], capital, lost: false };
+      cities.push(city); return city;
+    };
+    for (const nat of N) {
+      const info = WD.c[nat.ci];
+      const city = add(nat.cap, info[2], info[3], true);
+      if (city) { city.orig = nat.id; nat.capCell = city.cell; }
+      else { // başkent hücresi bulunamadı: ülkenin herhangi bir hücresi
+        for (let i = 0; i < GN; i++) if (owner[i] === nat.id) { nat.capCell = i; break; }
+      }
+    }
+    for (const [name, lat, lon] of CITIES) add(name, projX(lon), projY(lat), false);
+    cityAt = new Map(cities.map((c) => [c.cell, c]));
+    for (const nat of N) nat.cities = 0;
+    for (const c of cities) if (owner[c.cell] >= 0) N[owner[c.cell]].cities++;
+  }
+  let cityAt = new Map();
+
+  function computeNbrs() {
+    const n = G.n; G.nbr.fill(0);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const i = y * GW + x, o = owner[i]; if (o < 0) continue;
+      if (x < GW - 1) { const p = owner[i + 1]; if (p >= 0 && p !== o) { G.nbr[o * n + p] = 1; G.nbr[p * n + o] = 1; } }
+      if (y < GH - 1) { const p = owner[i + GW]; if (p >= 0 && p !== o) { G.nbr[o * n + p] = 1; G.nbr[p * n + o] = 1; } }
+    }
+  }
+
+  // ---------- savaşlar ----------
+  function findWar(a, b) { const k = warOf[a * G.n + b]; return k ? G.wars[k - 1] : null; }
+  function reindexWars() {
+    warOf.fill(0);
+    G.wars.forEach((w, i) => { warOf[w.a * G.n + w.b] = i + 1; warOf[w.b * G.n + w.a] = i + 1; });
+  }
+  function declareWar(a, b, chain) {
+    if (a === b || !N[a].alive || !N[b].alive || findWar(a, b)) return null;
+    setRel(a, b, WAR);
+    const w = { a, b, fa: [], fb: [], progA: 0, progB: 0, casA: 0, casB: 0, start: G.day, landT: 1 + Math.random() * 2, shipsA: [], shipsB: [], stA: 'off', stB: 'off' };
+    G.wars.push(w); reindexWars();
+    G.op[b * G.n + a] = -80;
+    G.frontT = 0;
+    addLog(`⚔️ ${nm(a)}, ${nm(b)} ülkesine savaş ilan etti!`, isP(a) || isP(b) ? 'war' : 'dim', a, b);
+    if (isP(a) || isP(b)) { sfx('alert'); focusWar(w); }
+    if (!chain) {
+      for (let c = 0; c < G.n; c++) {
+        if (c === a || c === b || !N[c].alive) continue;
+        if (relOf(c, b) === ALLY && relOf(c, a) !== ALLY) { declareWar(c, a, true); }
+        else if (relOf(c, a) === ALLY && relOf(c, b) === PEACE && !isP(c) && Math.random() < 0.5) declareWar(c, b, true);
+      }
+    }
+    return w;
+  }
+  function endWar(w, msg) {
+    const i = G.wars.indexOf(w); if (i < 0) return;
+    G.wars.splice(i, 1); reindexWars();
+    if (N[w.a].alive && N[w.b].alive) { setRel(w.a, w.b, PEACE); G.truce[w.a * G.n + w.b] = G.truce[w.b * G.n + w.a] = 40; }
+    else setRel(w.a, w.b, PEACE);
+    if (msg) addLog(msg, isP(w.a) || isP(w.b) ? 'good' : 'dim');
+    UI.dirtyPanel = true;
+  }
+  function makePeace(a, b) { const w = findWar(a, b); if (w) endWar(w, `🕊️ ${nm(a)} ile ${nm(b)} barış imzaladı.`); }
+  function aiAcceptsPeace(ai, other) {
+    const w = findWar(ai, other); if (!w) return false;
+    const me = N[ai], o = N[other], dur = G.day - w.start;
+    if (me.troops < o.troops * 0.7) return true;
+    if (dur > 60 && Math.random() < 0.5) return true;
+    return dur > 25 && me.troops < o.troops * 1.2 && Math.random() < 0.35;
+  }
+
+  // cephe listeleri: (kendi hücre, düşman hücre) çiftleri
+  const sumF = [];
+  function rebuildFronts() {
+    if (!G.wars.length) { for (const nat of N) nat.frontLen = 0; return; }
+    let x0 = GW, y0 = GH, x1 = 0, y1 = 0;
+    for (const w of G.wars) { w.fa.length = 0; w.fb.length = 0; for (const id of [w.a, w.b]) { const b = N[id].bbox; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); } }
+    const n = G.n;
+    for (let y = Math.max(0, y0 - 1); y <= Math.min(GH - 1, y1 + 1); y++) {
+      for (let x = Math.max(0, x0 - 1); x <= Math.min(GW - 1, x1 + 1); x++) {
+        const i = y * GW + x, o = owner[i]; if (o < 0) continue;
+        if (x < GW - 1) { const p = owner[i + 1]; if (p >= 0 && p !== o) { const k = warOf[o * n + p]; if (k) { const w = G.wars[k - 1]; if (o === w.a) { w.fa.push(i, i + 1); w.fb.push(i + 1, i); } else { w.fb.push(i, i + 1); w.fa.push(i + 1, i); } } } }
+        if (y < GH - 1) { const p = owner[i + GW]; if (p >= 0 && p !== o) { const k = warOf[o * n + p]; if (k) { const w = G.wars[k - 1]; if (o === w.a) { w.fa.push(i, i + GW); w.fb.push(i + GW, i); } else { w.fb.push(i, i + GW); w.fa.push(i + GW, i); } } } }
+      }
+    }
+    for (const nat of N) nat.frontLen = 0;
+    for (const w of G.wars) { const F = w.fa.length / 2; N[w.a].frontLen += F; N[w.b].frontLen += F; w.shipsA = shipsFor(w.fa); w.shipsB = shipsFor(w.fb); }
+  }
+  function shipsFor(list) {
+    const out = [];
+    if (!list.length) return out;
+    for (let t = 0; t < 40 && out.length < 3; t++) {
+      const k = ((Math.random() * list.length) / 2 | 0) * 2, c = list[k];
+      if (!coastCell[c]) continue;
+      const cx = c % GW, cy = (c / GW) | 0;
+      for (let r = 1; r <= 3 && out.length < 3; r++) {
+        const dx = [r, -r, 0, 0][(Math.random() * 4) | 0], dy = dx === 0 ? (Math.random() < 0.5 ? r : -r) : 0;
+        const xx = cx + dx, yy = cy + dy; if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue;
+        const k2 = yy * GW + xx;
+        if (owner[k2] < 0 && !out.some((s) => Math.abs(s[0] - xx * CS) < 8 && Math.abs(s[1] - yy * CS) < 8)) { out.push([xx * CS + 1, yy * CS + 1]); break; }
+      }
+    }
+    return out;
+  }
+  const KILL = 0.0025;
+  function warTick(w, dd) {
+    const A = N[w.a], B = N[w.b];
+    const F = w.fa.length / 2;
+    if (F === 0) { w.landT -= dd; if (w.landT <= 0) { w.landT = 3 + Math.random() * 4; tryLanding(w); } return; }
+    const shA = F / Math.max(F, A.frontLen), shB = F / Math.max(F, B.frontLen);
+    const SA = A.troops * shA * A.morale * (w.shipsA.length ? 1.1 : 1) * (w.stA === 'def' ? 0.8 : 1);
+    const SB = B.troops * shB * B.morale * (w.shipsB.length ? 1.1 : 1) * (w.stB === 'def' ? 0.8 : 1);
+    const rnd = 0.8 + Math.random() * 0.4;
+    const gm = Math.sqrt((SA + 1) * (SB + 1)), rq = Math.pow((SA + 1) / (SB + 1), 0.35);
+    let lossA = KILL * gm / rq * dd * rnd * (w.stA === 'def' ? 0.65 : 1) * (w.stB === 'def' ? 0.85 : 1);
+    let lossB = KILL * gm * rq * dd * rnd * (w.stB === 'def' ? 0.65 : 1) * (w.stA === 'def' ? 0.85 : 1);
+    lossA = Math.min(lossA, A.troops * shA); lossB = Math.min(lossB, B.troops * shB);
+    A.troops -= lossA; B.troops -= lossB; A.cas += lossA; B.cas += lossB; w.casA += lossA; w.casB += lossB;
+    const ratio = (SA + 1) / (SB + 1);
+    const sF = Math.sqrt(F) * 0.7 + F * 0.02;
+    const rateA = w.stA === 'def' ? 0 : sF * clamp((ratio - 0.9) * 0.25, 0, 0.5);
+    const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9) * 0.25, 0, 0.5);
+    w.progA += rateA * dd; w.progB += rateB * dd;
+    let guard = 0;
+    while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b); }
+    guard = 0;
+    while (w.progB >= 1 && guard++ < 60) { w.progB -= 1; takeFrom(w.fb, w.b, w.a); }
+    if (w.progA > 5) w.progA = 5; if (w.progB > 5) w.progB = 5;
+  }
+  function takeFrom(list, me, en) {
+    for (let t = 0; t < 8; t++) {
+      if (!list.length) return;
+      const k = ((Math.random() * list.length) / 2 | 0) * 2;
+      const c = list[k], e = list[k + 1];
+      if (owner[c] !== me || owner[e] !== en) { list[k] = list[list.length - 2]; list[k + 1] = list[list.length - 1]; list.length -= 2; continue; }
+      capture(e, me);
+      list[k + 1] = list[list.length - 1]; list[k] = list[list.length - 2]; list.length -= 2;
+      // ilerleme: yeni hücrenin komşularını listeye ekle
+      const x = e % GW;
+      const ns = [x > 0 ? e - 1 : -1, x < GW - 1 ? e + 1 : -1, e >= GW ? e - GW : -1, e < GN - GW ? e + GW : -1];
+      for (const q of ns) if (q >= 0 && owner[q] === en) list.push(e, q);
+      return;
+    }
+  }
+  function tryLanding(w) {
+    const A = N[w.a], B = N[w.b];
+    const [att, def] = A.troops >= B.troops * 0.8 ? [A, B] : [B, A];
+    if (att.troops < 5000 || def.cells === 0) return;
+    const b = def.bbox, cands = [];
+    const step = Math.max(1, Math.floor(Math.sqrt(((b[2] - b[0] + 1) * (b[3] - b[1] + 1)) / 3000)));
+    for (let y = b[1]; y <= b[3]; y += step) for (let x = b[0]; x <= b[2]; x += step) { const i = y * GW + x; if (owner[i] === def.id && coastCell[i]) cands.push(i); }
+    if (!cands.length) return;
+    const ax = cellX(att.capCell >= 0 ? att.capCell : 0), ay = cellY(att.capCell >= 0 ? att.capCell : 0);
+    let best = cands[0], bd = 1e12;
+    for (const c of cands) { const d = (cellX(c) - ax) ** 2 + (cellY(c) - ay) ** 2 + Math.random() * 400; if (d < bd) { bd = d; best = c; } }
+    const cost = Math.min(att.troops * 0.03, 15000);
+    att.troops -= cost; att.cas += cost * 0.3;
+    capture(best, att.id);
+    const x = best % GW;
+    for (const q of [x > 0 ? best - 1 : -1, x < GW - 1 ? best + 1 : -1, best - GW, best + GW]) if (q >= 0 && q < GN && owner[q] === def.id) capture(q, att.id);
+    G.frontT = 0;
+    if (isP(att.id) || isP(def.id)) addLog(`⚓ ${att.name}, ${def.name} kıyısına çıkarma yaptı!`, isP(att.id) ? 'good' : 'bad');
+  }
+  function capture(c, nw) {
+    const old = owner[c];
+    owner[c] = nw;
+    const A = N[nw]; A.cells++;
+    const x = c % GW, y = (c / GW) | 0, b = A.bbox;
+    if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+    if (old >= 0) N[old].cells--;
+    paintCell(c); if (x > 0) paintCell(c - 1); if (x < GW - 1) paintCell(c + 1); if (c >= GW) paintCell(c - GW); if (c < GN - GW) paintCell(c + GW);
+    const city = cityAt.get(c);
+    if (city) {
+      if (old >= 0) N[old].cities--; A.cities++;
+      city.lost = nw !== city.orig;
+      city.flash = 3;
+      if (city.lost) {
+        const big = isP(nw) || isP(old);
+        addLog(`🏙️ ${city.name} ${nw >= 0 ? nm(nw) + ' tarafından' : ''} ele geçirildi!`, big ? (isP(nw) ? 'good' : 'bad') : 'dim', nw, old);
+        if (big) sfx('boom');
+        if (city.capital && old === city.orig) { N[old].capLost = true; N[old].morale = 0.7; addLog(`🏛️ ${nm(old)} başkenti ${city.name} düştü!`, isP(old) ? 'bad' : isP(nw) ? 'good' : 'war'); }
+      } else if (city.capital) { N[nw].capLost = false; N[nw].morale = 1; addLog(`🏛️ ${nm(nw)} başkenti ${city.name} geri alındı!`, isP(nw) ? 'good' : 'dim'); }
+    }
+    if (old >= 0 && N[old].cells <= 0) eliminate(old, nw);
+  }
+  function eliminate(id, by) {
+    const nat = N[id]; if (!nat.alive) return;
+    nat.alive = false; nat.troops = 0; nat.tokens.length = 0; nat.label = null;
+    for (const w of G.wars.slice()) if (w.a === id || w.b === id) endWar(w);
+    addLog(`☠️ ${nat.name} haritadan silindi! (${nm(by)})`, isP(id) ? 'bad' : isP(by) ? 'good' : 'war', by, id);
+    if (isP(by)) sfx('win');
+  }
+  function annex(id, by) {
+    const nat = N[id], b = nat.bbox;
+    for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) capture(i, by); }
+    if (nat.alive) eliminate(id, by);
+    queueLabel(by);
+  }
+
+  // ---------- günlük döngü ----------
+  function daily() {
+    G.day++;
+    const n = G.n;
+    for (const nat of N) {
+      if (!nat.alive) continue;
+      const atWar = G.wars.some((w) => w.a === nat.id || w.b === nat.id);
+      const inc = 8 + nat.cells * 0.35 + nat.cities * 3;
+      const up = nat.troops / 1000 * 0.12;
+      nat.net = inc * (isP(nat.id) ? 1 : { easy: 0.8, normal: 1, hard: 1.3 }[G.difficulty]) - up;
+      nat.money += nat.net;
+      if (nat.money < 0) { nat.money = 0; nat.troops *= 0.995; }
+      if (G.sandbox && isP(nat.id)) { nat.money = 999999; nat.mslCd = 0; }
+      if (nat.mslCd > 0) nat.mslCd--;
+      // seferberlik: savaşta yedekler katılır
+      if (atWar && nat.troops < nat.base * 1.6) nat.troops += nat.base * 0.004;
+      if (!atWar && nat.morale < 1) nat.morale = Math.min(1, nat.morale + 0.01);
+      if (Math.abs(nat.cells - nat.labelCells) > Math.max(2, nat.labelCells * 0.03)) queueLabel(nat.id);
+    }
+    for (let i = 0; i < n * n; i++) if (G.truce[i] > 0) G.truce[i]--;
+    if (G.day % 2 === 0) computeNbrs();
+    // teslim olma
+    for (const w of G.wars.slice()) {
+      for (const [lo, wi] of [[w.b, w.a], [w.a, w.b]]) {
+        const L = N[lo];
+        if (!L.alive) continue;
+        if (L.troops < 300 || L.cells < Math.max(1, L.startCells * 0.06) || (L.capLost && L.troops < N[wi].troops * 0.05)) {
+          addLog(`🏳️ ${L.name} teslim oldu! ${N[wi].name} tüm topraklarını ilhak etti.`, isP(lo) ? 'bad' : isP(wi) ? 'good' : 'war', wi, lo);
+          annex(lo, wi);
+          break;
+        }
+      }
+    }
+    for (const nat of N) if (nat.alive && !isP(nat.id) && (G.day + nat.id) % 2 === 0) ai(nat);
+    updateTokenTargets();
+    checkEnd();
+    if (G.day % 30 === 0 && !G.demo) autosave();
+    UI.dirtyTop = true; UI.dirtyPanel = true;
+  }
+  function ai(nat) {
+    const n = G.n, myWars = G.wars.filter((w) => w.a === nat.id || w.b === nat.id);
+    const aggr = nat.aggr * { easy: 0.6, normal: 1, hard: 1.4 }[G.difficulty];
+    // asker alımı
+    const spend = myWars.length ? nat.money * 0.6 : (nat.troops < nat.base ? nat.money * 0.3 : 0);
+    if (spend > 200) { nat.money -= spend; nat.troops += spend * 20; }
+    // savaş kararı
+    const grace = { easy: 60, normal: 30, hard: 15 }[G.difficulty];
+    if (!myWars.length && G.day > grace && Math.random() < 0.006 * aggr) {
+      const cands = [];
+      for (let j = 0; j < n; j++) {
+        if (j === nat.id || !N[j].alive || !G.nbr[nat.id * n + j] || relOf(nat.id, j) !== PEACE || G.truce[nat.id * n + j] > 0) continue;
+        if (N[j].troops * 2.2 < nat.troops && G.op[nat.id * n + j] < 15) cands.push(j);
+      }
+      if (cands.length) declareWar(nat.id, cands[(Math.random() * cands.length) | 0]);
+    }
+    for (const w of myWars) {
+      const other = w.a === nat.id ? w.b : w.a, dur = G.day - w.start;
+      // savunma/saldırı duruşu
+      const mine = w.a === nat.id ? 'stA' : 'stB';
+      w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
+      if ((nat.troops < N[other].troops * 0.45 && dur > 15 && Math.random() < 0.2) || (dur > 120 && Math.random() < 0.05)) {
+        if (isP(other) && !G.observer) queueOffer({ kind: 'peace', from: nat.id });
+        else if (aiAcceptsPeace(other, nat.id)) makePeace(nat.id, other);
+      }
+      if (nat.mslCd === 0 && nat.money > 1500 && Math.random() < 0.06) {
+        const list = w.a === nat.id ? w.fa : w.fb;
+        if (list.length) { const k = ((Math.random() * list.length) / 2 | 0) * 2; launchMissile(nat.id, list[k + 1]); }
+      }
+    }
+  }
+  function checkEnd() {
+    if (G.over) return;
+    if (G.sandbox) {
+      if (G.player >= 0 && !N[G.player].alive && G.phase === 'play') { G.phase = 'pick'; G.player = -1; UI.sel = -1; addLog('☠️ Ülken yok oldu. Yeni bir ülke seç.', 'bad'); pickHint(); }
+      return;
+    }
+    if (G.player >= 0 && !G.observer) {
+      const me = N[G.player];
+      if (!me.alive) { G.over = true; endModal(false); }
+      else if (me.cells >= G.landCells * 0.35) { G.over = true; endModal(true); }
+    }
+  }
+
+  // ---------- füzeler ----------
+  const missiles = [];
+  function launchMissile(o, targetCell) {
+    const nat = N[o];
+    if (nat.capCell < 0) return false;
+    if (!(G.sandbox && isP(o))) { if (nat.money < MISSILE_COST || nat.mslCd > 0) return false; nat.money -= MISSILE_COST; nat.mslCd = 25; }
+    let m = missiles.find((x) => !x.on); if (!m) { m = {}; missiles.push(m); }
+    const sx = cellX(nat.capCell), sy = cellY(nat.capCell), tx = cellX(targetCell), ty = cellY(targetCell);
+    Object.assign(m, { on: true, owner: o, sx, sy, tx, ty, t: 0, len: Math.max(1, Math.hypot(tx - sx, ty - sy)), cell: targetCell, x: sx, y: sy });
+    if (isP(o) || isP(owner[targetCell])) { addLog(`🚀 ${nm(o)} füze fırlattı!`, isP(o) ? 'good' : 'bad'); if (isP(owner[targetCell])) sfx('alert'); }
+    return true;
+  }
+  function updateMissiles(dd) {
+    for (const m of missiles) {
+      if (!m.on) continue;
+      m.t += 260 * dd;
+      const f = Math.min(1, m.t / m.len);
+      m.x = m.sx + (m.tx - m.sx) * f; m.y = m.sy + (m.ty - m.sy) * f - Math.sin(Math.PI * f) * Math.min(80, m.len * 0.25);
+      if (f >= 1) {
+        m.on = false;
+        const t = owner[m.cell];
+        explode(m.tx, m.ty, 2.2);
+        if (t >= 0 && t !== m.owner) { const k = Math.min(N[t].troops * 0.04, 25000); N[t].troops -= k; N[t].cas += k; const w = findWar(m.owner, t); if (w) { if (w.a === t) w.casA += k; else w.casB += k; } }
+        if (isP(t) || isP(m.owner)) { sfx('bigboom'); shake = 10; vibrate(80); }
+      }
+    }
+  }
+
+  // ---------- efektler ----------
+  const fx = [];
+  function explode(x, y, size) {
+    const n = Math.round(12 * size);
+    for (let i = 0; i < n; i++) {
+      let p = fx.find((f) => !f.on); if (!p) { if (fx.length > 300) return; p = {}; fx.push(p); }
+      const a = Math.random() * 6.283, sp = (4 + Math.random() * 14) * size;
+      Object.assign(p, { on: true, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.4 + Math.random() * 0.5 * size, r: (0.6 + Math.random() * 1.2) * size, c: i % 3 === 0 ? '#fff3b0' : i % 3 === 1 ? '#ff8c2a' : '#d6402a' });
+      p.max = p.life;
+    }
+  }
+  function updateFx(dt) {
+    let any = false;
+    for (const f of fx) { if (!f.on) continue; any = true; f.life -= dt; if (f.life <= 0) { f.on = false; continue; } f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.9; f.vy *= 0.9; }
+    if (shake > 0) { shake = Math.max(0, shake - dt * 25); any = true; }
+    return any;
+  }
+
+  // ---------- bayrak birlikleri ----------
+  function tokenCount(nat, atWar) {
+    const dens = settings.density === 'high' ? 1.5 : settings.density === 'low' ? 0.5 : 1;
+    if (atWar) return Math.round(clamp(nat.troops / 9000, 3, 46) * dens);
+    return Math.round(clamp(Math.min(nat.troops / 40000, nat.cells / 14), 1, 10) * dens);
+  }
+  function randomOwnCell(nat) {
+    const b = nat.bbox;
+    for (let t = 0; t < 40; t++) { const x = b[0] + ((Math.random() * (b[2] - b[0] + 1)) | 0), y = b[1] + ((Math.random() * (b[3] - b[1] + 1)) | 0), i = y * GW + x; if (owner[i] === nat.id) return i; }
+    return nat.capCell >= 0 && owner[nat.capCell] === nat.id ? nat.capCell : -1;
+  }
+  function tokenTarget(nat, lists) {
+    if (lists.length) {
+      const list = lists[(Math.random() * lists.length) | 0];
+      if (list.length) {
+        const k = ((Math.random() * list.length) / 2 | 0) * 2, c = list[k], e = list[k + 1];
+        const back = Math.random() * 5;
+        const dx = cellX(c) - cellX(e), dy = cellY(c) - cellY(e);
+        return [cellX(c) + dx * back + (Math.random() - 0.5) * 3, cellY(c) + dy * back + (Math.random() - 0.5) * 3];
+      }
+    }
+    const c = randomOwnCell(nat); if (c < 0) return null;
+    return [cellX(c) + (Math.random() - 0.5) * 2, cellY(c) + (Math.random() - 0.5) * 2];
+  }
+  function updateTokenTargets() {
+    for (const nat of N) {
+      if (!nat.alive) continue;
+      const lists = [];
+      for (const w of G.wars) { if (w.a === nat.id && w.fa.length) lists.push(w.fa); else if (w.b === nat.id && w.fb.length) lists.push(w.fb); }
+      const want = tokenCount(nat, lists.length > 0);
+      while (nat.tokens.length > want) nat.tokens.pop();
+      while (nat.tokens.length < want) {
+        const t = tokenTarget(nat, lists); if (!t) break;
+        const from = lists.length && nat.capCell >= 0 ? [cellX(nat.capCell), cellY(nat.capCell)] : t;
+        nat.tokens.push({ x: from[0] + (Math.random() - 0.5) * 8, y: from[1] + (Math.random() - 0.5) * 8, tx: t[0], ty: t[1] });
+      }
+      const re = lists.length ? 0.35 : 0.05;
+      for (const tk of nat.tokens) {
+        const stray = owner[cellAt(tk.tx, tk.ty)] !== nat.id;
+        if (stray || Math.random() < re) { const t = tokenTarget(nat, lists); if (t) { tk.tx = t[0]; tk.ty = t[1]; } }
+      }
+    }
+  }
+  function moveTokens(dt) {
+    const k = Math.min(1, dt * 1.6 * Math.max(1, G.speed * 0.6));
+    for (const nat of N) for (const t of nat.tokens) { t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k; }
+  }
+
+  // ---------- bayraklar ----------
+  let flagCv = [], flagURL = [], flagReady = false;
+  const flagImg = new Image();
+  flagImg.onload = () => { flagReady = true; if (G) buildFlags(); };
+  flagImg.src = window.FLAGS_PNG || '';
+  function buildFlags() {
+    flagCv = N.map((nat) => {
+      const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+      const x = c.getContext('2d');
+      if (flagReady) x.drawImage(flagImg, (nat.ci % 16) * 48, Math.floor(nat.ci / 16) * 32, 48, 32, 0, 0, 48, 32);
+      else { x.fillStyle = css(natRGB[nat.id] || [128, 128, 128]); x.fillRect(0, 0, 48, 32); }
+      x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 3; x.strokeRect(0, 0, 48, 32);
+      return c;
+    });
+    flagURL = flagCv.map((c) => { try { return c.toDataURL(); } catch (e) { return ''; } });
+    UI.panelHTML = ''; UI.dirtyPanel = true; UI.dirtyTop = true; needRender = true;
+  }
+  const flagTag = (o, cls) => (o >= 0 && flagURL[o] ? `<img class="${cls || 'flag'}" src="${flagURL[o]}" alt="">` : '');
+
+  // ---------- ülke katmanı ----------
+  let ovCv, ovCtx, ovImg, ovBuf, natRGB = [], natCSS = [], dirty = null;
+  const pack = (r, g, b, a) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  function computeColors() {
+    natRGB = N.map((nat) => {
+      const s = settings.style === 'gece' ? 0.55 : 0.55, l = settings.style === 'gece' ? 0.42 : settings.style === 'siyasi' ? 0.5 : 0.52;
+      return hsl(nat.hue, s, l);
+    });
+    natCSS = natRGB.map((c) => css(c));
+  }
+  function paintCell(c) {
+    const o = owner[c]; const cx = c % GW, cy = (c / GW) | 0;
+    const px = cx * CS, py = cy * CS, base = py * W + px;
+    let col = 0, edgeR = 0, edgeB = 0;
+    if (o >= 0) {
+      const rgb = natRGB[o], st = settings.style;
+      const occupied = cellC[c] !== N[o].ci;
+      let a = st === 'siyasi' ? 255 : st === 'gece' ? 150 : 112;
+      if (occupied && st !== 'siyasi') a = Math.min(255, a + 30);
+      let r = rgb[0], g = rgb[1], b = rgb[2];
+      if (UI.sel >= 0 && o === UI.sel) { r += (255 - r) * 0.25; g += (255 - g) * 0.25; b += (255 - b) * 0.25; a = Math.min(255, a + 40); }
+      col = pack(r | 0, g | 0, b | 0, a);
+      const rn = cx < GW - 1 ? c + 1 : -1, bn = cy < GH - 1 ? c + GW : -1;
+      if (rn >= 0 && owner[rn] >= 0) { if (owner[rn] !== o) edgeR = 2; else if (cellC[rn] !== cellC[c]) edgeR = 1; }
+      if (bn >= 0 && owner[bn] >= 0) { if (owner[bn] !== o) edgeB = 2; else if (cellC[bn] !== cellC[c]) edgeB = 1; }
+    }
+    const lineStrong = settings.style === 'siyasi' ? pack(30, 30, 30, 200) : pack(255, 255, 255, 230);
+    const lineWeak = settings.style === 'siyasi' ? pack(30, 30, 30, 90) : pack(255, 255, 255, 110);
+    ovBuf[base] = col; ovBuf[base + 1] = edgeR === 2 ? lineStrong : edgeR === 1 ? lineWeak : col;
+    ovBuf[base + W] = edgeB === 2 ? lineStrong : edgeB === 1 ? lineWeak : col;
+    ovBuf[base + W + 1] = edgeR === 2 || edgeB === 2 ? lineStrong : edgeR || edgeB ? lineWeak : col;
+    if (!dirty) dirty = [px, py, px + 1, py + 1];
+    else { if (px < dirty[0]) dirty[0] = px; if (py < dirty[1]) dirty[1] = py; if (px + 1 > dirty[2]) dirty[2] = px + 1; if (py + 1 > dirty[3]) dirty[3] = py + 1; }
+  }
+  function paintNation(id) { const b = N[id].bbox; for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const i = y * GW + x; if (owner[i] === id) { paintCell(i); if (x > 0) paintCell(i - 1); if (y > 0) paintCell(i - GW); } } }
+  function paintAll() {
+    if (!ovCv) { ovCv = document.createElement('canvas'); ovCv.width = W; ovCv.height = H; ovCtx = ovCv.getContext('2d'); ovImg = ovCtx.createImageData(W, H); ovBuf = new Uint32Array(ovImg.data.buffer); }
+    computeColors(); ovBuf.fill(0);
+    for (let i = 0; i < GN; i++) paintCell(i);
+    dirty = null; ovCtx.putImageData(ovImg, 0, 0); needRender = true;
+  }
+  function flushOverlay() {
+    if (!dirty) return;
+    const [x0, y0, x1, y1] = dirty;
+    ovCtx.putImageData(ovImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    dirty = null; needRender = true;
+  }
+
+  // ---------- kıvrımlı ülke adları ----------
+  const labelQ = [];
+  function queueLabel(id) { if (!labelQ.includes(id)) labelQ.push(id); }
+  function buildLabel(id) {
+    const nat = N[id];
+    nat.labelCells = nat.cells;
+    if (!nat.alive || nat.cells < 3) { nat.label = null; return; }
+    const b = nat.bbox, area = (b[2] - b[0] + 1) * (b[3] - b[1] + 1);
+    const step = Math.max(1, Math.floor(Math.sqrt(area / 2500)));
+    const xs = [], ys = [];
+    for (let y = b[1]; y <= b[3]; y += step) for (let x = b[0]; x <= b[2]; x += step) if (owner[y * GW + x] === id) { xs.push(x * CS + 1); ys.push(y * CS + 1); }
+    if (xs.length < 2) { nat.label = null; return; }
+    const n = xs.length;
+    let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; } mx /= n; my /= n;
+    let sxx = 0, syy = 0, sxy = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+    let th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    if (Math.cos(th) < 0) th += Math.PI;
+    th = clamp(((th + Math.PI) % (2 * Math.PI)) - Math.PI, -0.75, 0.75);
+    const ct = Math.cos(th), st = Math.sin(th);
+    const us = new Float32Array(n), vs = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; us[i] = dx * ct + dy * st; vs[i] = -dx * st + dy * ct; }
+    const su = Array.from(us).sort((a, b) => a - b);
+    const u0 = su[Math.floor(n * 0.06)], u1 = su[Math.floor(n * 0.94)];
+    const L = Math.max(4, u1 - u0), uc = (u0 + u1) / 2;
+    let vm = 0; for (let i = 0; i < n; i++) vm += vs[i]; vm /= n;
+    let vv = 0; for (let i = 0; i < n; i++) vv += (vs[i] - vm) ** 2;
+    const thick = Math.max(3, Math.sqrt(vv / n) * 2.2);
+    let wm = 0; for (let i = 0; i < n; i++) wm += (us[i] - uc) ** 2; wm /= n;
+    let cov = 0, vw = 0; for (let i = 0; i < n; i++) { const w = (us[i] - uc) ** 2 - wm; cov += w * (vs[i] - vm); vw += w * w; }
+    let a = vw > 0 ? cov / vw : 0;
+    const maxBend = thick * 0.45 / Math.max(1, (L / 2) ** 2); a = clamp(a, -maxBend, maxBend);
+    const c0 = vm - a * wm;
+    const name = nat.name.toLocaleUpperCase('tr-TR');
+    const len = name.length;
+    let fs = Math.min((L * 0.9) / (len * 0.8), thick * 0.85);
+    fs = clamp(fs, 1.5, 48);
+    const span = Math.min(L * 0.95, len * fs * 0.9);
+    const pts = [];
+    for (let i = 0; i < len; i++) {
+      const u = -span / 2 + ((i + 0.5) * span) / len;
+      const v = a * u * u + c0 + (a === 0 ? 0 : 0);
+      const du = 2 * a * u, ang = th + Math.atan(du);
+      const U = u + uc;
+      pts.push([mx + U * ct - v * st, my + U * st + v * ct, ang]);
+    }
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
+    x0 -= fs; y0 -= fs; x1 += fs; y1 += fs;
+    const bw = x1 - x0, bh = y1 - y0;
+    const S = clamp(1400 / Math.max(bw, bh), 1, 6);
+    const cv = document.createElement('canvas'); cv.width = Math.ceil(bw * S); cv.height = Math.ceil(bh * S);
+    const x = cv.getContext('2d');
+    x.font = `900 ${fs * S}px Georgia, "Times New Roman", "Noto Serif", serif`;
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.lineWidth = fs * S * 0.2; x.strokeStyle = 'rgba(0,0,0,.92)'; x.fillStyle = '#fff';
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < len; i++) {
+      const [px, py, ang] = pts[i];
+      x.save(); x.translate((px - x0) * S, (py - y0) * S); x.rotate(ang);
+      if (pass === 0) x.strokeText(name[i], 0, 0); else x.fillText(name[i], 0, 0);
+      x.restore();
+    }
+    nat.label = { cv, x: x0, y: y0, w: bw, h: bh, fs };
+  }
+
+  // ---------- çizim ----------
+  const cv = $('#map');
+  const ctx = cv.getContext('2d', { alpha: false, desynchronized: true });
+  let DPR = 1, VW = 0, VH = 0;
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1); VW = window.innerWidth; VH = window.innerHeight;
+    cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR); cv.style.width = VW + 'px'; cv.style.height = VH + 'px';
+    const keep = cam.z; fitCamera(true); cam.z = clamp(keep, cam.min, cam.max); clampCam(); needRender = true;
+  }
+  function fitCamera(limitsOnly) {
+    const z = Math.max(VW / W, (VH - 48) / H) * 1.0;
+    cam.min = Math.min(VW / W, VH / H) * 0.95; cam.max = z * 14;
+    if (limitsOnly) return;
+    cam.z = z; cam.x = W / 2 - VW / 2 / z; cam.y = H / 2 - (VH + 48) / 2 / z; clampCam(); needRender = true;
+  }
+  function clampCam() { const vw = VW / cam.z, vh = VH / cam.z; cam.x = clamp(cam.x, -vw * 0.3, W - vw * 0.7); cam.y = clamp(cam.y, -vh * 0.3, H - vh * 0.7); }
+  const camAnim = { on: false };
+  function flyTo(x, y, z) { Object.assign(camAnim, { on: true, x0: cam.x + VW / 2 / cam.z, y0: cam.y + VH / 2 / cam.z, z0: cam.z, x1: x, y1: y, z1: clamp(z, cam.min, cam.max), t: 0 }); }
+  function focusWar(w) {
+    const list = w.fa.length ? w.fa : null;
+    let x, y;
+    if (list) { const k = ((list.length / 4) | 0) * 2; x = cellX(list[k]); y = cellY(list[k]); }
+    else { const a = N[w.a].capCell, b = N[w.b].capCell; x = (cellX(a) + cellX(b)) / 2; y = (cellY(a) + cellY(b)) / 2; }
+    flyTo(x, y, cam.min * 10);
+  }
+
+  function render(time) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = settings.style === 'gece' ? '#03070f' : '#0b2342'; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (!G || !terrainCv) return;
+    const z = cam.z * DPR;
+    let sx = 0, sy = 0; if (shake > 0) { sx = (Math.random() - 0.5) * shake * DPR; sy = (Math.random() - 0.5) * shake * DPR; }
+    ctx.setTransform(z, 0, 0, z, -cam.x * z + sx, -cam.y * z + sy);
+    ctx.imageSmoothingEnabled = true;
+    if (settings.style === 'gece') { ctx.globalAlpha = 0.45; ctx.drawImage(terrainCv, 0, 0); ctx.globalAlpha = 1; }
+    else if (settings.style === 'siyasi') { ctx.fillStyle = '#0d2b4a'; ctx.fillRect(0, 0, W, H); }
+    else ctx.drawImage(terrainCv, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(ovCv, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const cz = cam.z, cx = cam.x, cy = cam.y;
+    const vx0 = cx, vy0 = cy, vx1 = cx + VW / cz, vy1 = cy + VH / cz;
+    // ülke adları
+    for (const nat of N) {
+      const L = nat.label; if (!L || !nat.alive) continue;
+      const pxSize = L.fs * cz;
+      if (pxSize < 7 || L.x > vx1 || L.y > vy1 || L.x + L.w < vx0 || L.y + L.h < vy0) continue;
+      ctx.globalAlpha = pxSize > 140 ? clamp(1 - (pxSize - 140) / 160, 0.25, 1) : 1;
+      ctx.drawImage(L.cv, L.x, L.y, L.w, L.h);
+    }
+    ctx.globalAlpha = 1;
+    // ekran koordinatları
+    ctx.setTransform(DPR, 0, 0, DPR, sx, sy);
+    const SX = (x) => (x - cx) * cz, SY = (y) => (y - cy) * cz;
+    // şehirler
+    if (cz > cam.min * 1.6) {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const showNames = cz > cam.min * 3.2;
+      for (const c of cities) {
+        if (c.x < vx0 || c.x > vx1 || c.y < vy0 || c.y > vy1) continue;
+        if (!c.capital && cz < cam.min * 2.6) continue;
+        const x = SX(c.x), y = SY(c.y), r = c.capital ? 3.6 : 2.6;
+        if (c.lost) {
+          ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 6.283); ctx.stroke();
+          ctx.fillStyle = '#b3202a'; ctx.beginPath(); ctx.arc(x, y, r + 1, 0, 6.283); ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+          if (showNames) { ctx.font = 'bold 11px system-ui,sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; const t = c.name.toLocaleUpperCase('tr-TR') + ' ele geçirildi'; ctx.strokeText(t, x - 4, y - 14); ctx.fillStyle = '#fff'; ctx.fillText(t, x - 4, y - 14); }
+        } else {
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+          if (c.capital) { ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.stroke(); }
+        }
+        if (showNames) { ctx.font = (c.capital ? 'bold ' : '') + '9px system-ui,sans-serif'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(c.name, x + r + 3, y); ctx.fillStyle = '#fff'; ctx.fillText(c.name, x + r + 3, y); }
+        if (c.flash > 0) { ctx.strokeStyle = `rgba(255,255,255,${c.flash / 3})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9 + (3 - c.flash) * 8, 0, 6.283); ctx.stroke(); }
+      }
+    }
+    // donanma
+    const sc = clamp(0.6 + cz * 0.35, 0.7, 1.6);
+    for (const w of G.wars) {
+      for (const [ships, o] of [[w.shipsA, w.a], [w.shipsB, w.b]]) for (const s of ships) {
+        const x = SX(s[0]), y = SY(s[1]); if (x < -20 || y < -20 || x > VW + 20 || y > VH + 20) continue;
+        ctx.fillStyle = 'rgba(46,120,220,.75)'; ctx.beginPath(); ctx.arc(x, y, 10 * sc, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#2b2f36'; ctx.beginPath(); ctx.moveTo(x - 9 * sc, y); ctx.lineTo(x + 9 * sc, y); ctx.lineTo(x + 6 * sc, y + 3 * sc); ctx.lineTo(x - 7 * sc, y + 3 * sc); ctx.closePath(); ctx.fill();
+        ctx.fillRect(x - 3 * sc, y - 3 * sc, 5 * sc, 3 * sc);
+        const fc = flagCv[o]; if (fc) ctx.drawImage(fc, x + 4 * sc, y - 9 * sc, 8 * sc, 5.3 * sc);
+      }
+    }
+    // bayrak birlikleri
+    const atWar = new Uint8Array(G.n); for (const w of G.wars) { atWar[w.a] = 1; atWar[w.b] = 1; }
+    const fw = clamp(5 + cz * 3.2, 8, 22), fh = fw * 0.66;
+    const showPeace = cz > cam.min * 2.2;
+    for (const nat of N) {
+      if (!nat.alive || !nat.tokens.length) continue;
+      if (!atWar[nat.id] && !showPeace) continue;
+      const fc = flagCv[nat.id]; if (!fc) continue;
+      for (const t of nat.tokens) {
+        const x = SX(t.x), y = SY(t.y);
+        if (x < -fw || y < -fh || x > VW + fw || y > VH + fh) continue;
+        ctx.drawImage(fc, x - fw / 2, y - fh / 2, fw, fh);
+      }
+    }
+    // ordu sayıları
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lp = new Map();
+    for (const nat of N) {
+      if (!nat.alive || !atWar[nat.id] || !nat.tokens.length) continue;
+      let mx = 0, my = 0; for (const t of nat.tokens) { mx += t.x; my += t.y; } mx /= nat.tokens.length; my /= nat.tokens.length;
+      lp.set(nat.id, [SX(mx), SY(my) - 12]);
+    }
+    for (const w of G.wars) {
+      const a = lp.get(w.a), b = lp.get(w.b); if (!a || !b) continue;
+      let dx = a[0] - b[0], dy = a[1] - b[1]; const d = Math.hypot(dx, dy) || 1; if (d > 90) continue;
+      if (d < 2) { dx = 0; dy = 1; } else { dx /= d; dy /= d; }
+      const push = (90 - d) / 2; a[0] += dx * push; a[1] += dy * push * 0.6; b[0] -= dx * push; b[1] -= dy * push * 0.6;
+    }
+    for (const [id, pos] of lp) {
+      const nat = N[id];
+      const x = pos[0], y = pos[1]; if (x < -80 || y < -30 || x > VW + 80 || y > VH + 30) continue;
+      const fsz = clamp(11 + cz * 2.2, 13, 24);
+      ctx.font = `900 ${fsz}px system-ui,-apple-system,Segoe UI,Roboto,sans-serif`;
+      ctx.lineWidth = fsz * 0.28; ctx.strokeStyle = '#fff'; ctx.strokeText(num(nat.troops), x, y);
+      ctx.fillStyle = sideColor(nat.id); ctx.fillText(num(nat.troops), x, y);
+    }
+    // füzeler
+    for (const m of missiles) {
+      if (!m.on) continue;
+      const f = Math.min(1, m.t / m.len);
+      for (let k = 1; k <= 14; k++) {
+        const ff = f - k * 0.025; if (ff < 0) break;
+        const px = m.sx + (m.tx - m.sx) * ff, py = m.sy + (m.ty - m.sy) * ff - Math.sin(Math.PI * ff) * Math.min(80, m.len * 0.25);
+        ctx.fillStyle = `rgba(255,${150 + k * 5},60,${0.9 - k * 0.06})`; ctx.beginPath(); ctx.arc(SX(px), SY(py), 2.6 - k * 0.12, 0, 6.283); ctx.fill();
+      }
+      const ang = Math.atan2(m.ty - m.sy - Math.cos(Math.PI * f) * Math.PI * Math.min(80, m.len * 0.25) / m.len * (m.len), m.tx - m.sx);
+      ctx.save(); ctx.translate(SX(m.x), SY(m.y)); ctx.rotate(ang);
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e33'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    // patlamalar
+    for (const f of fx) { if (!f.on) continue; ctx.globalAlpha = f.life / f.max; ctx.fillStyle = f.c; const r = f.r * Math.max(2, cz * 1.5); ctx.fillRect(SX(f.x) - r / 2, SY(f.y) - r / 2, r, r); }
+    ctx.globalAlpha = 1;
+    // füze hedefleme
+    if (UI.mode === 'missile' && UI.aim) { ctx.strokeStyle = '#ff4d3d'; ctx.lineWidth = 2; const x = UI.aim[0], y = UI.aim[1]; ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.283); ctx.moveTo(x - 20, y); ctx.lineTo(x + 20, y); ctx.moveTo(x, y - 20); ctx.lineTo(x, y + 20); ctx.stroke(); }
+  }
+  function sideColor(id) {
+    if (G.player >= 0 && !G.observer) {
+      if (id === G.player || relOf(id, G.player) === ALLY) return '#e8323c';
+      if (relOf(id, G.player) === WAR) return '#2f7cf6';
+      return '#f2a531';
+    }
+    const w = G.wars.find((w) => w.a === id || w.b === id);
+    return w && w.b === id ? '#2f7cf6' : '#e8323c';
+  }
+
+  // ---------- ana döngü ----------
+  let last = performance.now(), fpsN = 0, fpsAcc = 0, fpsT = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (G && terrainCv) {
+      const running = G.phase === 'play' && !G.over && !(UI.modal && !G.demo) && G.speed > 0;
+      if (running) {
+        const dd = dt * G.speed;
+        G.dayFrac += dd;
+        if (G.dayFrac >= 1) { G.dayFrac -= 1; daily(); if (G.dayFrac > 1) G.dayFrac = 0; }
+        G.frontT -= dd;
+        if (G.frontT <= 0) { G.frontT = 0.25; rebuildFronts(); }
+        for (const w of G.wars.slice()) warTick(w, dd);
+        updateMissiles(dd);
+        for (const c of cities) if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2);
+        needRender = true;
+      }
+      if (G.wars.length || running) moveTokens(dt);
+      if (updateFx(dt)) needRender = true;
+      for (let k = 0; k < 3 && labelQ.length; k++) { buildLabel(labelQ.shift()); needRender = true; }
+      if (camAnim.on) {
+        camAnim.t = Math.min(1, camAnim.t + dt / 1.4); const e = camAnim.t < 0.5 ? 2 * camAnim.t * camAnim.t : 1 - Math.pow(-2 * camAnim.t + 2, 2) / 2;
+        cam.z = camAnim.z0 * Math.pow(camAnim.z1 / camAnim.z0, e);
+        const x = lerp(camAnim.x0, camAnim.x1, e), y = lerp(camAnim.y0, camAnim.y1, e);
+        cam.x = x - VW / 2 / cam.z; cam.y = y - VH / 2 / cam.z; clampCam();
+        if (camAnim.t >= 1) camAnim.on = false; needRender = true;
+      }
+      flushOverlay();
+      if (needRender) { render(now); needRender = false; }
+      if (UI.dirtyTop && now - UI.topT > 250) { UI.topT = now; renderTop(); renderCas(); }
+      if (UI.dirtyPanel && now - UI.panelT > 400) { UI.panelT = now; renderPanel(); }
+    }
+    if (settings.fps) { fpsAcc += dt; fpsN++; if (now - fpsT > 500) { $('#fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS'; fpsAcc = 0; fpsN = 0; fpsT = now; } }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- arayüz ----------
+  function dateStr() { const d = new Date(Date.UTC(2030, 0, 1 + G.day)); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; }
+  function renderTop() {
+    UI.dirtyTop = false; if (!G) return;
+    const me = G.player >= 0 && !G.observer ? N[G.player] : null;
+    const set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
+    const nf = $('#natFlag');
+    if (me) {
+      set('#natName', me.name); const fu = flagURL[G.player] || ''; if (nf.getAttribute('src') !== fu) nf.setAttribute('src', fu); nf.classList.toggle('hidden', !fu);
+      set('#stMoney', G.sandbox ? '∞' : num(me.money)); set('#stIncome', G.sandbox ? '' : (me.net >= 0 ? '+' : '−') + num(Math.abs(me.net || 0)) + '/gün');
+      $('#stIncome').className = (me.net || 0) >= 0 ? 'pos' : 'neg';
+      set('#stPower', num(me.troops)); set('#stProv', ((me.cells / G.landCells) * 100).toFixed(1) + '%');
+      $('#topbar').classList.remove('observer');
+    } else {
+      set('#natName', G.phase === 'pick' ? 'Ülke seç' : 'Gözlemci'); nf.classList.add('hidden');
+      set('#stMoney', '—'); set('#stIncome', ''); set('#stPower', '—'); set('#stProv', N.filter((x) => x.alive).length + ' ülke');
+      $('#topbar').classList.add('observer');
+    }
+    set('#stDate', dateStr());
+    document.querySelectorAll('#speeds button').forEach((b) => b.classList.toggle('on', +b.dataset.speed === G.speed));
+  }
+  function renderCas() {
+    const el = $('#cas');
+    if (!G || G.demo) { el.innerHTML = ''; return; }
+    let ws = [];
+    if (G.player >= 0 && !G.observer) ws = G.wars.filter((w) => w.a === G.player || w.b === G.player);
+    else if (G.wars.length) ws = [G.wars.slice().sort((x, y) => (N[y.a].troops + N[y.b].troops) - (N[x.a].troops + N[x.b].troops))[0]];
+    if (!ws.length) { if (el.innerHTML) el.innerHTML = ''; return; }
+    const side1 = new Map(), side2 = new Map();
+    for (const w of ws) {
+      let [s1, s2, c1, c2] = [w.a, w.b, w.casA, w.casB];
+      if (G.player >= 0 && !G.observer && w.b === G.player) [s1, s2, c1, c2] = [w.b, w.a, w.casB, w.casA];
+      side1.set(s1, (side1.get(s1) || 0) + c1); side2.set(s2, (side2.get(s2) || 0) + c2);
+    }
+    const box = (m, cls) => `<div class="cbox"><div class="ct">KAYIPLAR</div>${[...m].map(([id, v]) => `<div class="cr ${cls}">${flagTag(id, 'flag sm')}<b>${num(v)}</b></div>`).join('')}</div>`;
+    const h = box(side1, 'r') + box(side2, 'b');
+    if (el.innerHTML !== h) el.innerHTML = h;
+  }
+  function relTag(o) {
+    if (o < 0 || G.observer || G.player < 0 || o === G.player) return '';
+    const r = relOf(G.player, o);
+    return r === WAR ? ' <i class="tag war">SAVAŞ</i>' : r === ALLY ? ' <i class="tag ally">MÜTTEFİK</i>' : ' <i class="tag peace">BARIŞ</i>';
+  }
+  function renderPanel() {
+    UI.dirtyPanel = false;
+    const el = $('#panel'), o = UI.sel;
+    if (o < 0 || !G || G.phase === 'pick' || !N[o] || !N[o].alive) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); UI.panelHTML = ''; return; }
+    const nat = N[o], mine = o === G.player && !G.observer;
+    const pct = ((nat.cells / G.landCells) * 100).toFixed(2);
+    let h = `<div class="ph">${flagTag(o, 'flag big')}<div class="pt"><b>${esc(nat.name)}</b><small>Başkent: ${esc(nat.cap)}${nat.capLost ? ' (düştü)' : ''}${relTag(o)}</small></div><button class="x" data-act="close">✕</button></div>`;
+    h += `<div class="units"><div><span>🪖</span><b>${num(nat.troops)}</b><small>Asker</small></div><div><span>🗺️</span><b>%${pct}</b><small>Toprak</small></div><div><span>🏙️</span><b>${nat.cities}</b><small>Şehir</small></div></div>`;
+    h += `<div class="pw">💀 Kayıp <b>${num(nat.cas)}</b> · 💰 <b>${G.sandbox && mine ? '∞' : num(nat.money)}</b> · Moral <b>%${Math.round(nat.morale * 100)}</b></div>`;
+    const wars = G.wars.filter((w) => w.a === o || w.b === o);
+    if (wars.length) {
+      h += '<div class="sec">Savaşlar</div>';
+      for (const w of wars) {
+        const en = w.a === o ? w.b : w.a, st = w.a === o ? w.stA : w.stB, wi = G.wars.indexOf(w);
+        h += `<div class="wrow">${flagTag(en, 'flag sm')}<span>${esc(N[en].name)}</span>`;
+        if (mine) h += `<button class="chip ${st === 'off' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="off">⚔️ Saldırı</button><button class="chip ${st === 'def' ? 'on' : ''}" data-act="stance" data-w="${wi}" data-v="def">🛡️ Savunma</button>`;
+        h += `<button class="chip" data-act="focus" data-w="${wi}">🎯</button></div>`;
+      }
+    }
+    if (mine) {
+      h += '<div class="sec">Ordu</div><div class="grid2">' + RECRUIT.map(([t, c], i) => `<button data-act="rec" data-i="${i}" ${!G.sandbox && nat.money < c ? 'disabled' : ''}>+${num(t)} 🪖<small>${G.sandbox ? 'ücretsiz' : num(c) + ' 💰'}</small></button>`).join('') + '</div>';
+      h += `<div class="grid2"><button data-act="missile" class="${UI.mode === 'missile' ? 'on' : ''}" ${!G.sandbox && (nat.money < MISSILE_COST || nat.mslCd > 0) ? 'disabled' : ''}>🚀 Füze<small>${nat.mslCd > 0 && !G.sandbox ? nat.mslCd + ' gün' : G.sandbox ? 'sınırsız' : num(MISSILE_COST) + ' 💰'}</small></button><button data-act="diplo">🤝 Diplomasi</button></div>`;
+      h += '<p class="tip">Saldırmak için haritada bir ülkeye dokun ve "Savaş İlan Et"e bas. Askerlerin cephede bayraklarıyla ilerler.</p>';
+    } else if (!G.observer && G.player >= 0 && N[G.player].alive) {
+      const r = relOf(G.player, o), tr = G.truce[G.player * G.n + o];
+      h += '<div class="grid2">';
+      if (r === WAR) h += '<button data-act="dip" data-d="peace" class="good">🕊️ Barış Teklif Et</button>';
+      if (r === PEACE) h += `<button data-act="dip" data-d="war" class="bad" ${tr > 0 && !G.sandbox ? 'disabled' : ''}>⚔️ Savaş İlan Et${tr > 0 && !G.sandbox ? `<small>Ateşkes ${tr} gün</small>` : ''}</button><button data-act="dip" data-d="ally" class="good">🤝 İttifak Öner</button>`;
+      if (r === ALLY) h += '<button data-act="dip" data-d="break" class="bad">💔 İttifakı Boz</button>';
+      h += '</div>';
+    }
+    if (G.sandbox && G.player >= 0) {
+      h += `<div class="sec">🏖️ Kum Havuzu</div><div class="grid3"><button data-act="sb" data-d="t50">+50.000 🪖</button><button data-act="sb" data-d="t250">+250.000 🪖</button><button data-act="sb" data-d="half">½ Asker</button></div><div class="grid2"><button data-act="sb" data-d="annex" ${mine ? 'disabled' : ''}>🏳️ İlhak Et</button><button data-act="sb" data-d="control" ${mine ? 'disabled' : ''}>🎖️ Bu Ülkeyi Yönet</button></div>`;
+    }
+    if (h !== UI.panelHTML) { el.innerHTML = h; UI.panelHTML = h; }
+    el.classList.remove('hidden');
+  }
+  $('#panel').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.disabled || !G) return;
+    const act = b.dataset.act, o = UI.sel;
+    sfx('click');
+    if (act === 'close') select(-1);
+    else if (act === 'rec') { const [t, c] = RECRUIT[+b.dataset.i], me = N[G.player]; if (G.sandbox || me.money >= c) { if (!G.sandbox) me.money -= c; me.troops += t; sfx('buy'); } }
+    else if (act === 'missile') { UI.mode = UI.mode === 'missile' ? 'none' : 'missile'; hint(UI.mode === 'missile' ? '🚀 Savaşta olduğun bir ülkenin üzerine dokun' : null); }
+    else if (act === 'stance') { const w = G.wars[+b.dataset.w]; if (w) { if (w.a === G.player) w.stA = b.dataset.v; else w.stB = b.dataset.v; } }
+    else if (act === 'focus') { const w = G.wars[+b.dataset.w]; if (w) focusWar(w); }
+    else if (act === 'diplo') menuDiplo();
+    else if (act === 'dip') playerDiplo(b.dataset.d, o);
+    else if (act === 'sb') sandboxAct(b.dataset.d, o);
+    UI.dirtyPanel = true; UI.dirtyTop = true; UI.panelT = 0; renderPanel();
+  });
+  function playerDiplo(act, o) {
+    const me = G.player;
+    if (act === 'war') {
+      if (G.truce[me * G.n + o] > 0 && !G.sandbox) { toast('Ateşkes sürüyor.'); return; }
+      if (relOf(me, o) === ALLY) setRel(me, o, PEACE);
+      declareWar(me, o);
+    } else if (act === 'peace') { if (G.sandbox || aiAcceptsPeace(o, me)) makePeace(me, o); else toast(`${nm(o)} barış teklifini reddetti.`); }
+    else if (act === 'ally') { if (relOf(me, o) === PEACE && (G.sandbox || G.op[o * G.n + me] > -5 && N[o].troops < N[me].troops * 3 && Math.random() < 0.6)) { setRel(me, o, ALLY); addLog(`🤝 ${nm(me)} ve ${nm(o)} ittifak kurdu.`, 'good'); } else toast(`${nm(o)} ittifakı reddetti.`); }
+    else if (act === 'break') { setRel(me, o, PEACE); G.op[o * G.n + me] -= 40; addLog(`💔 ${nm(o)} ile ittifak bozuldu.`, 'war'); }
+    UI.dirtyPanel = true;
+  }
+  function sandboxAct(d, o) {
+    const nat = N[o];
+    if (d === 't50') nat.troops += 50000;
+    else if (d === 't250') nat.troops += 250000;
+    else if (d === 'half') nat.troops *= 0.5;
+    else if (d === 'annex' && o !== G.player) { addLog(`🏳️ ${nat.name} ilhak edildi.`, 'good'); annex(o, G.player); select(G.player); }
+    else if (d === 'control' && o !== G.player) { G.player = o; nat.money = 999999; addLog(`🎖️ Artık ${nat.name} ülkesini yönetiyorsun.`, 'good'); }
+    sfx('buy'); UI.dirtyPanel = true; UI.dirtyTop = true; needRender = true;
+  }
+  function select(o) {
+    const old = UI.sel; UI.sel = o;
+    if (old >= 0 && old !== o && N[old]) paintNation(old);
+    if (o >= 0) paintNation(o);
+    UI.panelHTML = ''; UI.dirtyPanel = true; needRender = true;
+  }
+  function addLog(msg, cls, a, b) {
+    if (!G || G.demo) return;
+    if (cls === 'dim' && !G.observer && Math.random() < 0.6) return;
+    const el = $('#log'), d = document.createElement('div');
+    d.className = 'li ' + (cls || ''); d.textContent = msg;
+    el.appendChild(d); while (el.children.length > 5) el.removeChild(el.firstChild);
+    setTimeout(() => { d.classList.add('fade'); setTimeout(() => d.remove(), 600); }, 9000);
+  }
+  let toastT = 0;
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.className = 'show'; clearTimeout(toastT); toastT = setTimeout(() => { t.className = 'hidden'; }, 2600); }
+  function hint(msg, html) { const h = $('#hint'); if (!msg) { h.className = 'hidden'; return; } h.innerHTML = esc(msg) + (html || ''); h.className = ''; }
+  function pickHint() {
+    const tr = N.find((n) => n.alive && n.a2 === 'TR');
+    hint('👆 Yönetmek istediğin ülkeye dokun', (tr ? ` <button id="trPick">${flagTag(tr.id, 'flag sm')} Türkiye</button>` : '') + ' <button id="rndPick">🎲 Rastgele</button>');
+  }
+  $('#hint').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !G || G.phase !== 'pick') return;
+    if (b.id === 'rndPick') { const a = N.filter((n) => n.alive && n.cells > 20); choosePlayer(a[(Math.random() * a.length) | 0].id); }
+    if (b.id === 'trPick') { const tr = N.find((n) => n.a2 === 'TR' && n.alive); if (tr) choosePlayer(tr.id); }
+  });
+  function queueOffer(of) { if (UI.offers.some((x) => x.from === of.from)) return; UI.offers.push(of); showOffer(); }
+  function showOffer() {
+    if (UI.toastOffer || !UI.offers.length) return;
+    const of = UI.offers.shift(); UI.toastOffer = of;
+    $('#offer').innerHTML = `${flagTag(of.from, 'flag sm')}<span>${esc(nm(of.from))} barış teklif ediyor.</span><button data-a="yes" class="good">Kabul</button><button data-a="no" class="bad">Reddet</button>`;
+    $('#offer').className = 'show'; sfx('alert');
+    of.timer = setTimeout(() => resolveOffer(false), 20000);
+  }
+  function resolveOffer(yes) {
+    const of = UI.toastOffer; if (!of) return;
+    clearTimeout(of.timer); UI.toastOffer = null; $('#offer').className = 'hidden';
+    if (yes && G) makePeace(G.player, of.from);
+    setTimeout(showOffer, 400);
+  }
+  $('#offer').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) resolveOffer(b.dataset.a === 'yes'); });
+
+  // ---------- modallar ----------
+  const newOpts = { mode: 'commander', difficulty: 'normal', seed: (Math.random() * 1e6) | 0 };
+  function showModal(html, cls) { $('#modalBox').innerHTML = html; $('#modalBox').className = 'box ' + (cls || ''); $('#modal').className = ''; UI.modal = true; }
+  function closeModal() { $('#modal').className = 'hidden'; UI.modal = false; needRender = true; }
+  function optRow(label, key, items) { return `<div class="orow"><label>${label}</label><div class="opts">${items.map(([v, t]) => `<button class="opt ${String(newOpts[key]) === String(v) ? 'on' : ''}" data-act="opt" data-k="${key}" data-v="${v}">${t}</button>`).join('')}</div></div>`; }
+  function menuMain() {
+    const has = !!store.get(SAVE_KEY);
+    showModal(`<div class="title"><div class="logo">SAVAGE<span>FRONT</span></div><p>Modern Cephe</p></div><div class="menu">
+      ${has ? '<button data-act="load" class="primary">▶ Devam Et</button>' : ''}
+      <button data-act="new" class="${has ? '' : 'primary'}">⚔️ Yeni Oyun</button>
+      <button data-act="settings">⚙️ Ayarlar</button>
+      <button data-act="help">❓ Nasıl Oynanır</button>
+      <a class="btnlink" href="classic.html">🗺️ Klasik Mod (bölgeler)</a>
+      </div><p class="ver">v2.0 · Gerçek dünya · Çevrimdışı oynanır</p>`, 'main');
+  }
+  function menuNew() {
+    showModal(`<h2>Yeni Oyun</h2>
+      ${optRow('Mod', 'mode', [['commander', '🎖️ Komutan'], ['sandbox', '🏖️ Kum Havuzu'], ['observer', '👁️ Gözlemci']])}
+      <p class="tip">${newOpts.mode === 'sandbox' ? 'Kum Havuzu: sınırsız para ve füze, her ülkeye savaş açabilir, asker ekleyebilir, ilhak edebilir, istediğin ülkeye geçebilirsin.' : newOpts.mode === 'observer' ? 'Gözlemci: ülkeler kendi kendine savaşır, sen izlersin.' : 'Komutan: bir ülke seç ve dünyanın %35’ini fethet.'}</p>
+      ${optRow('Zorluk', 'difficulty', [['easy', 'Kolay'], ['normal', 'Normal'], ['hard', 'Zor']])}
+      <div class="menu row"><button data-act="back">← Geri</button><button data-act="start" class="primary">Başla</button></div>`);
+  }
+  function menuGame() {
+    showModal(`<h2>Menü</h2><div class="menu">
+      <button data-act="resume" class="primary">▶ Devam</button>
+      ${G && !G.demo && !G.over ? '<button data-act="save">💾 Kaydet</button>' : ''}
+      ${store.get(SAVE_KEY) ? '<button data-act="load">📂 Kayıtlı Oyunu Yükle</button>' : ''}
+      <button data-act="diplo">🤝 Diplomasi & Sıralama</button>
+      <button data-act="settings">⚙️ Ayarlar</button><button data-act="help">❓ Nasıl Oynanır</button>
+      <button data-act="new">⚔️ Yeni Oyun</button><button data-act="home">🏠 Ana Menü</button></div>`);
+  }
+  let backTo = 'main';
+  function menuSettings() {
+    const row = (label, k, items) => `<div class="orow"><label>${label}</label><div class="opts">${items.map(([v, t]) => `<button class="opt ${String(settings[k]) === String(v) ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div></div>`;
+    showModal(`<h2>Ayarlar</h2>
+      ${row('Harita stili', 'style', Object.entries(STYLES))}
+      ${row('Bayrak yoğunluğu', 'density', [['low', 'Az (hızlı)'], ['normal', 'Normal'], ['high', 'Çok']])}
+      ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
+      ${row('FPS göstergesi', 'fps', [[true, 'Açık'], [false, 'Kapalı']])}
+      <div class="menu row"><button data-act="sback" class="primary">Tamam</button></div>`);
+  }
+  function menuHelp() {
+    showModal(`<h2>Nasıl Oynanır</h2><div class="help">
+      <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
+      <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
+      <p><b>Savaş:</b> Bir ülkeye dokun, "Savaş İlan Et"e bas. Kuvvet oranı cephenin hızını ve kayıpları belirler. Her savaş için ⚔️ Saldırı ya da 🛡️ Savunma duruşu seçebilirsin. Kara sınırı yoksa ordu deniz yoluyla çıkarma yapar.</p>
+      <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
+      <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
+      <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>
+      <div class="menu row"><button data-act="sback" class="primary">Tamam</button></div>`);
+  }
+  function menuDiplo() {
+    const me = G.player, obs = G.observer || me < 0;
+    const rows = N.filter((x) => x.alive).sort((a, b) => b.troops - a.troops).slice(0, 80);
+    let h = '<h2>Diplomasi & Sıralama</h2><div class="dlist">';
+    rows.forEach((nat, idx) => {
+      const i = nat.id; let rel = '', acts = '';
+      if (i === me && !obs) rel = '<i class="tag you">SEN</i>';
+      else if (!obs) {
+        const r = relOf(me, i);
+        rel = r === WAR ? '<i class="tag war">SAVAŞ</i>' : r === ALLY ? '<i class="tag ally">MÜTTEFİK</i>' : '<i class="tag peace">BARIŞ</i>';
+        if (r === WAR) acts = `<button data-act="dp" data-d="peace" data-o="${i}" class="good">🕊️</button>`;
+        if (r === PEACE) acts = `<button data-act="dp" data-d="war" data-o="${i}" class="bad">⚔️</button><button data-act="dp" data-d="ally" data-o="${i}" class="good">🤝</button>`;
+        if (r === ALLY) acts = `<button data-act="dp" data-d="break" data-o="${i}" class="bad">💔</button>`;
+        acts += `<button data-act="goto" data-o="${i}">🎯</button>`;
+      } else acts = `<button data-act="goto" data-o="${i}">🎯</button>`;
+      h += `<div class="drow"><span class="rk">${idx + 1}</span>${flagTag(i)}<div class="dn"><b>${esc(nat.name)}</b><small>🪖 ${num(nat.troops)} · 🗺️ %${((nat.cells / G.landCells) * 100).toFixed(1)} · 💀 ${num(nat.cas)}</small> ${rel}</div><div class="da">${acts}</div></div>`;
+    });
+    h += '</div><div class="menu row"><button data-act="resume" class="primary">Kapat</button></div>';
+    showModal(h, 'wide');
+  }
+  function endModal(win) {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+    const h = win ? `<h2>🏆 ZAFER!</h2><p class="big">${esc(N[G.player].name)} dünyanın %35'ine hükmediyor.</p><p>${G.day} gün sürdü.</p>` : '<h2>☠️ YENİLGİ</h2><p class="big">Ülken haritadan silindi.</p>';
+    sfx(win ? 'win' : 'alert');
+    setTimeout(() => showModal(h + '<div class="menu row"><button data-act="viewmap">🗺️ Haritaya Bak</button><button data-act="new" class="primary">⚔️ Yeni Oyun</button></div>'), 400);
+  }
+  $('#modal').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act; sfx('click');
+    switch (act) {
+      case 'new': menuNew(); break;
+      case 'opt': newOpts[b.dataset.k] = b.dataset.v; menuNew(); break;
+      case 'back': G && !G.demo ? menuGame() : menuMain(); break;
+      case 'start': closeModal(); startGame(Object.assign({}, newOpts, { seed: (Math.random() * 1e6) | 0 })); break;
+      case 'load': closeModal(); loadGame(); break;
+      case 'save': autosave(true); menuGame(); break;
+      case 'resume': closeModal(); break;
+      case 'diplo': menuDiplo(); break;
+      case 'dp': playerDiplo(b.dataset.d, +b.dataset.o); menuDiplo(); break;
+      case 'goto': { closeModal(); const nat = N[+b.dataset.o]; flyTo(cellX(nat.capCell), cellY(nat.capCell), cam.min * 5); select(nat.id); break; }
+      case 'settings': backTo = $('#modalBox').classList.contains('main') ? 'main' : 'game'; menuSettings(); break;
+      case 'help': backTo = $('#modalBox').classList.contains('main') ? 'main' : 'game'; menuHelp(); break;
+      case 'sback': (backTo === 'main' || !G || G.demo) ? menuMain() : menuGame(); break;
+      case 'set': {
+        const k = b.dataset.k; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
+        settings[k] = v; saveSettings(); $('#fps').className = settings.fps ? '' : 'hidden';
+        if (k === 'style') { document.body.dataset.theme = v === 'gece' ? 'gece' : 'klasik'; if (G) paintAll(); }
+        if (k === 'density' && G) updateTokenTargets();
+        menuSettings(); break;
+      }
+      case 'home': closeModal(); startDemo(); break;
+      case 'viewmap': closeModal(); G.speed = 0; UI.dirtyTop = true; break;
+    }
+  });
+
+  // ---------- ses ----------
+  let actx = null, lastBoom = 0; const noiseCache = {};
+  function sfx(type) {
+    if (!settings.sound || (G && G.demo && type !== 'click')) return;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime;
+      if (type === 'boom' || type === 'bigboom') {
+        if (type === 'boom' && t - lastBoom < 0.15) return; lastBoom = t;
+        const dur = type === 'bigboom' ? 1.4 : 0.35;
+        if (!noiseCache[dur]) { const b = actx.createBuffer(1, Math.floor(actx.sampleRate * dur), actx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length); noiseCache[dur] = b; }
+        const src = actx.createBufferSource(); src.buffer = noiseCache[dur];
+        const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(type === 'bigboom' ? 900 : 1500, t); f.frequency.exponentialRampToValueAtTime(70, t + dur);
+        const g = actx.createGain(); g.gain.setValueAtTime(type === 'bigboom' ? 0.9 : 0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(f).connect(g).connect(actx.destination); src.start(t);
+      } else {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.type = type === 'click' ? 'square' : 'triangle';
+        o.frequency.setValueAtTime({ click: 700, buy: 880, alert: 330, win: 523 }[type] || 600, t);
+        if (type === 'buy') o.frequency.exponentialRampToValueAtTime(1400, t + 0.08);
+        if (type === 'win') o.frequency.exponentialRampToValueAtTime(1046, t + 0.3);
+        const dur = type === 'win' ? 0.45 : type === 'alert' ? 0.28 : 0.1;
+        g.gain.setValueAtTime(type === 'click' ? 0.03 : 0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+      }
+    } catch (e) { }
+  }
+  function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { } }
+
+  // ---------- kayıt ----------
+  function serialize() {
+    const rle = []; let cur = owner[0], run = 0;
+    for (let i = 0; i < GN; i++) { if (owner[i] === cur) run++; else { rle.push(cur, run); cur = owner[i]; run = 1; } } rle.push(cur, run);
+    return JSON.stringify({
+      v: 2, seed: G.seed, difficulty: G.difficulty, observer: G.observer, sandbox: G.sandbox, day: G.day, speed: G.speed, player: G.player, phase: G.phase, rle,
+      rel: Array.from(G.rel), truce: Array.from(G.truce), op: Array.from(G.op, (x) => Math.round(x)),
+      nations: N.map((x) => [Math.round(x.troops), Math.round(x.money), x.alive ? 1 : 0, Math.round(x.cas), x.morale, x.capLost ? 1 : 0, x.mslCd]),
+      wars: G.wars.map((w) => [w.a, w.b, Math.round(w.casA), Math.round(w.casB), w.start, w.stA, w.stB]),
+    });
+  }
+  function autosave(manual) { if (!G || G.demo || G.over) return; if (store.set(SAVE_KEY, serialize())) { if (manual) toast('Oyun kaydedildi.'); } else if (manual) toast('Kaydedilemedi.'); }
+  function loadGame() {
+    let d; try { d = JSON.parse(store.get(SAVE_KEY)); } catch (e) { d = null; }
+    if (!d || d.v !== 2) { toast('Kayıt bulunamadı.'); menuMain(); return; }
+    showLoading(true);
+    setTimeout(() => {
+      ensureTerrain();
+      newState({ seed: d.seed, difficulty: d.difficulty, observer: d.observer, sandbox: d.sandbox });
+      let i = 0; for (let k = 0; k < d.rle.length; k += 2) { owner.fill(d.rle[k], i, i + d.rle[k + 1]); i += d.rle[k + 1]; }
+      for (const nat of N) { nat.cells = 0; nat.bbox = [GW, GH, 0, 0]; }
+      for (let c = 0; c < GN; c++) { const o = owner[c]; if (o < 0) continue; const nat = N[o]; nat.cells++; const x = c % GW, y = (c / GW) | 0, b = nat.bbox; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+      d.nations.forEach((a, k) => Object.assign(N[k], { troops: a[0], money: a[1], alive: !!a[2], cas: a[3], morale: a[4], capLost: !!a[5], mslCd: a[6] }));
+      Object.assign(G, { day: d.day, speed: d.speed || 1, player: d.player, phase: d.phase });
+      G.rel = Int8Array.from(d.rel); G.truce = Int16Array.from(d.truce); G.op = Float32Array.from(d.op);
+      G.wars = d.wars.map(([a, b, ca, cb, st, sa, sb]) => ({ a, b, fa: [], fb: [], progA: 0, progB: 0, casA: ca, casB: cb, start: st, landT: 2, shipsA: [], shipsB: [], stA: sa, stB: sb }));
+      reindexWars();
+      for (const nat of N) nat.cities = 0;
+      for (const c of cities) { const o = owner[c.cell]; if (o >= 0) N[o].cities++; c.lost = o !== c.orig; }
+      afterStart();
+      if (G.player >= 0) { const nat = N[G.player]; cam.z = cam.min * 4; cam.x = cellX(nat.capCell) - VW / 2 / cam.z; cam.y = cellY(nat.capCell) - VH / 2 / cam.z; clampCam(); }
+      addLog(`📂 Kayıt yüklendi: ${dateStr()}`, 'good');
+    }, 30);
+  }
+
+  // ---------- başlatma ----------
+  function showLoading(on) { $('#loading').className = on ? '' : 'hidden'; }
+  function ensureTerrain() { if (!terrainCv) { const t0 = performance.now(); buildTerrain(); window.__terrainMs = performance.now() - t0; } }
+  function afterStart() {
+    UI.sel = -1; UI.mode = 'none'; UI.panelHTML = ''; hint(null); $('#log').innerHTML = '';
+    for (const m of missiles) m.on = false; for (const f of fx) f.on = false;
+    paintAll(); buildFlags(); fitCamera();
+    labelQ.length = 0; for (const nat of N) { nat.label = null; nat.tokens = []; nat.labelCells = 0; }
+    N.slice().sort((a, b) => b.cells - a.cells).forEach((n) => queueLabel(n.id));
+    G.frontT = 0; rebuildFronts(); updateTokenTargets();
+    $('#topbar').classList.toggle('hidden', !!G.demo);
+    document.body.classList.toggle('demo', !!G.demo);
+    UI.dirtyTop = true; UI.dirtyPanel = true; renderTop(); renderPanel(); renderCas();
+    showLoading(false);
+  }
+  function startGame(o) {
+    o.observer = o.mode === 'observer' || !!o.observer; o.sandbox = o.mode === 'sandbox' || !!o.sandbox;
+    showLoading(true);
+    setTimeout(() => {
+      const t0 = performance.now();
+      ensureTerrain();
+      newState(o);
+      afterStart();
+      window.__genMs = performance.now() - t0;
+      if (G.phase === 'pick') pickHint();
+      else if (!G.demo) addLog('👁️ Gözlemci modu: ülkeler kendi kendine savaşıyor.', 'good');
+      if (G.demo) seedDemoWars();
+    }, 30);
+  }
+  function seedDemoWars() {
+    const byA2 = (a) => N.find((n) => n.a2 === a);
+    const pairs = [['TR', 'GE'], ['IR', 'AZ'], ['RU', 'KZ'], ['SA', 'YE'], ['CN', 'MN'], ['US', 'MX'], ['BR', 'BO'], ['IN', 'PK']];
+    for (const [a, b] of pairs.sort(() => Math.random() - 0.5).slice(0, 3)) { const A = byA2(a), B = byA2(b); if (A && B) declareWar(A.id, B.id, true); }
+  }
+  function choosePlayer(id) {
+    G.player = id; G.phase = 'play'; hint(null);
+    if (G.sandbox) N[id].money = 999999;
+    const nat = N[id];
+    flyTo(cellX(nat.capCell), cellY(nat.capCell), cam.min * 4);
+    addLog(G.sandbox ? `🏖️ Kum Havuzu: ${nat.name} senin. Sınırsız para, istediğin ülkeye savaş aç!` : `🎖️ ${nat.name} komutanı oldun. Komşuna dokunup savaş ilan ederek başla!`, 'good');
+    sfx('win'); UI.dirtyTop = true; select(id);
+  }
+  function startDemo() { startGame({ seed: (Math.random() * 1e6) | 0, demo: true, difficulty: 'normal' }); setTimeout(menuMain, 60); }
+
+  // ---------- giriş ----------
+  const pointers = new Map(); let drag = null, pinch = null;
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); camAnim.on = false;
+    if (pointers.size === 1) drag = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.z, wx: mx / cam.z + cam.x, wy: my / cam.z + cam.y }; if (drag) drag.moved = true; }
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (UI.mode === 'missile') { UI.aim = [e.clientX, e.clientY]; needRender = true; }
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2 && pinch) { const [a, b] = [...pointers.values()]; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; cam.z = clamp((pinch.z * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.d, cam.min, cam.max); cam.x = pinch.wx - mx / cam.z; cam.y = pinch.wy - my / cam.z; clampCam(); needRender = true; }
+    else if (drag) { const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy; if (!drag.moved && dx * dx + dy * dy > 64) drag.moved = true; if (drag.moved) { cam.x = drag.cx - dx / cam.z; cam.y = drag.cy - dy / cam.z; clampCam(); needRender = true; } }
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return; pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) { if (drag && !drag.moved && e.type === 'pointerup') onTap(e.clientX, e.clientY); drag = null; }
+    else if (pointers.size === 1) { const [a] = [...pointers.values()]; drag = { sx: a.x, sy: a.y, cx: cam.x, cy: cam.y, moved: true }; }
+  }
+  cv.addEventListener('pointerup', endPointer); cv.addEventListener('pointercancel', endPointer);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); camAnim.on = false; const wx = e.clientX / cam.z + cam.x, wy = e.clientY / cam.z + cam.y; cam.z = clamp(cam.z * Math.exp(-e.deltaY * 0.0015), cam.min, cam.max); cam.x = wx - e.clientX / cam.z; cam.y = wy - e.clientY / cam.z; clampCam(); needRender = true; }, { passive: false });
+  function onTap(sx, sy) {
+    if (!G || UI.modal || G.demo) return;
+    const c = cellAt(sx / cam.z + cam.x, sy / cam.z + cam.y), o = c >= 0 ? owner[c] : -1;
+    if (G.phase === 'pick') { if (o >= 0) choosePlayer(o); return; }
+    if (UI.mode === 'missile') {
+      UI.mode = 'none'; UI.aim = null; hint(null);
+      if (o < 0 || o === G.player) { toast('Geçerli bir hedef seç.'); return; }
+      if (relOf(G.player, o) !== WAR) { toast(`${nm(o)} ile savaşta değilsin.`); return; }
+      if (!launchMissile(G.player, c)) toast('Füze hazır değil.');
+      UI.dirtyPanel = true; return;
+    }
+    select(o === UI.sel ? -1 : o);
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!G || G.demo) return;
+    if (e.code === 'Space') { e.preventDefault(); G.speed = G.speed ? 0 : 1; UI.dirtyTop = true; }
+    else if (e.key >= '1' && e.key <= '4') { G.speed = [1, 2, 4, 8][+e.key - 1]; UI.dirtyTop = true; }
+    else if (e.key === 'Escape') { if (UI.modal) closeModal(); else select(-1); }
+  });
+  $('#speeds').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && G) { G.speed = +b.dataset.speed; UI.dirtyTop = true; sfx('click'); } });
+  $('#btnMenu').addEventListener('click', () => { sfx('click'); menuGame(); });
+  $('#btnDiplo').addEventListener('click', () => { if (G && G.phase === 'play') { sfx('click'); menuDiplo(); } });
+  $('#btnFit').addEventListener('click', () => { camAnim.on = false; fitCamera(); });
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); last = performance.now(); });
+  window.addEventListener('pagehide', () => autosave());
+
+  window.SF = { get G() { return G; }, get N() { return N; }, startGame, choosePlayer, closeModal, declareWar, select, get cam() { return cam; }, owner: () => owner, cellX, cellY, setSpeed: (s) => { G.speed = s; } };
+
+  document.body.dataset.theme = settings.style === 'gece' ? 'gece' : 'klasik';
+  $('#fps').className = settings.fps ? '' : 'hidden';
+  resize();
+  requestAnimationFrame(frame);
+  startDemo();
+})();

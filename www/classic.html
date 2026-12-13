@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#12345f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Savage Front — Modern Savaş Stratejisi</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="klasik">
+<canvas id="map"></canvas>
+
+<header id="topbar" class="hidden">
+  <button id="btnMenu" class="icon" aria-label="Menü">☰</button>
+  <div id="natBox"><img id="natFlag" class="flag hidden" alt=""><span id="natSwatch"></span><span id="natName"></span></div>
+  <div class="stat money" title="Hazine">💰 <b id="stMoney">0</b> <small id="stIncome"></small></div>
+  <div class="stat" title="Bölgeler">🗺️ <b id="stProv">0</b></div>
+  <div class="stat power" title="Askeri güç">⚔️ <b id="stPower">0</b></div>
+  <div class="stat date" id="stDate"></div>
+  <div id="speeds">
+    <button data-speed="0" aria-label="Duraklat">⏸</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button><button data-speed="8">8×</button>
+  </div>
+  <button id="btnDiplo" class="icon" aria-label="Diplomasi">🤝</button>
+  <button id="btnFit" class="icon" aria-label="Haritayı sığdır">⤢</button>
+</header>
+
+<aside id="panel" class="hidden"></aside>
+<div id="log"></div>
+<div id="hint" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+<div id="offer" class="hidden"></div>
+<div id="modal" class="hidden"><div class="box" id="modalBox"></div></div>
+<div id="loading" class="hidden"><div class="spinner"></div><p>Harita oluşturuluyor…</p></div>
+<div id="fps" class="hidden"></div>
+
+<script src="world-data.js"></script>
+<script src="flags-data.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

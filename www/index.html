@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#12345f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Savage Front — Modern Savaş Stratejisi</title>
+<title>Savage Front — Modern Cephe</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-theme="klasik">
@@ -16,8 +16,8 @@
   <button id="btnMenu" class="icon" aria-label="Menü">☰</button>
   <div id="natBox"><img id="natFlag" class="flag hidden" alt=""><span id="natSwatch"></span><span id="natName"></span></div>
   <div class="stat money" title="Hazine">💰 <b id="stMoney">0</b> <small id="stIncome"></small></div>
-  <div class="stat" title="Bölgeler">🗺️ <b id="stProv">0</b></div>
-  <div class="stat power" title="Askeri güç">⚔️ <b id="stPower">0</b></div>
+  <div class="stat" title="Toprak">🗺️ <b id="stProv">0</b></div>
+  <div class="stat power" title="Asker">🪖 <b id="stPower">0</b></div>
   <div class="stat date" id="stDate"></div>
   <div id="speeds">
     <button data-speed="0" aria-label="Duraklat">⏸</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button><button data-speed="8">8×</button>
@@ -26,6 +26,7 @@
   <button id="btnFit" class="icon" aria-label="Haritayı sığdır">⤢</button>
 </header>
 
+<div id="cas"></div>
 <aside id="panel" class="hidden"></aside>
 <div id="log"></div>
 <div id="hint" class="hidden"></div>
@@ -37,6 +38,6 @@
 
 <script src="world-data.js"></script>
 <script src="flags-data.js"></script>
-<script src="game.js"></script>
+<script src="front.js"></script>
 </body>
 </html>
