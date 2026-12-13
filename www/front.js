@@ -29,12 +29,42 @@
   };
   // Ordu kalitesi (teçhizat, teknoloji, eğitim) — genel güç sıralamalarından yuvarlanmış çarpanlar
   const QUALITY = {
-    US: 2.3, RU: 1.75, CN: 1.75, IN: 1.4, GB: 1.6, FR: 1.6, JP: 1.55, KR: 1.5, TR: 1.45, DE: 1.45, IT: 1.4, IL: 1.7, PK: 1.15, BR: 1.15, IR: 1.1,
+    US: 2.3, RU: 1.75, CN: 1.75, IN: 1.4, GB: 1.6, FR: 1.6, JP: 1.55, KR: 1.5, TR: 1.6, DE: 1.45, IT: 1.4, IL: 1.7, PK: 1.15, BR: 1.15, IR: 1.0,
     EG: 1.1, UA: 1.25, SA: 1.3, AU: 1.45, ES: 1.35, PL: 1.35, GR: 1.25, CA: 1.4, TW: 1.35, SE: 1.45, NO: 1.4, NL: 1.4, FI: 1.4, DK: 1.35, CH: 1.35,
     AT: 1.25, BE: 1.3, PT: 1.2, CZ: 1.2, HU: 1.15, RO: 1.1, AE: 1.35, QA: 1.25, KW: 1.15, SG: 1.4, NZ: 1.3, AZ: 1.05, KZ: 1.0, MX: 1.0, AR: 1.0,
     ID: 1.0, VN: 1.0, TH: 1.05, DZ: 1.0, KP: 0.9, IQ: 0.9, SY: 0.85, AF: 0.7, SO: 0.6, SS: 0.6, CD: 0.65, ER: 0.7, YE: 0.7,
   };
-  const qual = () => 1; // savaş gücü = gerçek asker sayısı
+  const qual = (nat) => QUALITY[nat.a2] || 0.9; // hava gücü, teknoloji, teçhizat
+  // Yedek asker + milis (bin) — kamuya açık yaklaşık değerler; savaşta yavaş yavaş orduya katılır
+  const RESERVE = {
+    US: 800, RU: 2000, CN: 510, IN: 1155, KR: 3100, KP: 600, PK: 550, IR: 350, TR: 380, VN: 5000, EG: 480, IL: 465, UA: 900, GR: 220, BR: 1340,
+    TW: 1660, JP: 56, FR: 41, GB: 75, DE: 34, IT: 18, PL: 30, SA: 0, SY: 50, IQ: 0, AZ: 300, AM: 210, GE: 20, FI: 238, SE: 10, NO: 40, CH: 123,
+    ES: 15, RO: 55, BG: 3, RS: 50, HU: 20, CU: 1000, VE: 220, CO: 35, MX: 82, AR: 0, CL: 40, TH: 200, ID: 400, MY: 51, PH: 131, MM: 0, BD: 0,
+    AF: 0, KZ: 0, UZ: 0, BY: 290, SG: 312, AU: 30, CA: 34, ZA: 15, NG: 0, ET: 0, DZ: 150, MA: 150, LB: 0, JO: 65, YE: 0, OM: 0, AE: 130, QA: 0,
+  };
+  // Füze gücü: savaşta günlük füze atma olasılığı (stok ve menzile göre kabaca)
+  const MISSILE = { IR: 0.45, RU: 0.4, US: 0.35, CN: 0.35, KP: 0.3, IL: 0.25, IN: 0.18, PK: 0.18, TR: 0.15, SA: 0.1, FR: 0.12, GB: 0.12, UA: 0.12, YE: 0.15, SY: 0.08, KR: 0.15, TW: 0.1, EG: 0.06, DE: 0.06 };
+  const NATO = new Set(['US', 'CA', 'GB', 'FR', 'DE', 'IT', 'ES', 'PT', 'NL', 'BE', 'LU', 'DK', 'NO', 'IS', 'TR', 'GR', 'PL', 'CZ', 'SK', 'HU', 'RO', 'BG', 'HR', 'SI', 'AL', 'ME', 'MK', 'EE', 'LV', 'LT', 'FI', 'SE']);
+  // Gerçek dağ sıraları [enlem, boylam, enlem yarıçapı, boylam yarıçapı, şiddet]
+  const MOUNTAINS = [
+    [46.4, 10, 1.1, 4, 1], [42.8, 44, 1.1, 4.5, 1], [39, 41.5, 1.8, 4.5, 0.9], [37.3, 33, 0.9, 4, 0.7], [40.7, 38, 0.8, 5, 0.6], [37.5, 44, 1.3, 2, 0.9],
+    [34.5, 47, 1.6, 2, 0.95], [31.5, 50.5, 1.8, 2, 0.9], [28.8, 53.5, 1.5, 2.2, 0.75], [36.3, 52, 0.8, 3.5, 0.85], [32, 59, 3, 3, 0.45], [34.5, 67, 2, 4.5, 0.85],
+    [29, 84, 2.3, 10, 1], [33, 88, 4.5, 11, 0.8], [35.7, 73, 2, 5, 1], [40.5, 75, 2, 8, 0.9], [42.5, 80, 1.5, 6, 0.8], [49, 88, 2, 4, 0.7], [47, 96, 3, 6, 0.55],
+    [-5, -78, 4, 2, 0.9], [-17, -69, 6, 2.6, 1], [-31, -70, 6, 1.4, 1], [-45, -72, 6, 1.5, 0.7], [6, -74, 4, 2, 0.7],
+    [46, -113, 7, 5, 0.85], [38, -107, 4, 4, 0.85], [24, -105, 5, 2.5, 0.65], [57, -127, 5, 4, 0.7], [62, -145, 3, 9, 0.7],
+    [47.8, 24.5, 1.5, 3.5, 0.6], [43.5, 18.5, 2.2, 3, 0.65], [41.5, 23, 1.3, 2.5, 0.5], [42.7, 0.5, 0.6, 3, 0.8], [63.5, 13, 5, 3, 0.55], [31.8, -6, 2, 5, 0.75],
+    [10, 39, 4, 3, 0.75], [58, 59.5, 6, 1.2, 0.45], [37.5, -80.5, 5, 3, 0.4], [15, 44, 2.3, 1.3, 0.6], [39.5, 127, 2, 1.5, 0.5], [36, 138, 3, 3, 0.55],
+    [-5.5, 142, 2, 6, 0.75], [-29, 29.5, 2, 2, 0.5], [23.5, 121, 1, 0.6, 0.6], [27.5, 98, 4, 3, 0.7], [-36, 148.5, 3, 2, 0.35], [43.5, 3, 1, 1.5, 0.3],
+  ];
+  function mountainAt(lat, lon) {
+    let m = 0;
+    for (const [la, lo, rl, ro, k] of MOUNTAINS) {
+      const dl = (lat - la) / rl; if (dl > 2.2 || dl < -2.2) continue;
+      let dn = lon - lo; if (dn > 180) dn -= 360; if (dn < -180) dn += 360; dn /= ro; if (dn > 2.2 || dn < -2.2) continue;
+      const v = Math.exp(-(dl * dl + dn * dn) * 1.3) * k; if (v > m) m = v;
+    }
+    return m;
+  }
   // Büyük şehirler [ad, enlem, boylam] (başkentler veriden otomatik eklenir)
   const CITIES = [
     ['İstanbul', 41.01, 28.98], ['İzmir', 38.42, 27.14], ['Bursa', 40.19, 29.06], ['Antalya', 36.9, 30.7], ['Adana', 37.0, 35.32], ['Konya', 37.87, 32.48], ['Samsun', 41.29, 36.33],
@@ -98,7 +128,7 @@
 
   // ---------- ayarlar ----------
   const STYLES = { uydu: 'Uydu', siyasi: 'Siyasi', gece: 'Gece' };
-  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
+  const settings = Object.assign({ style: 'uydu', sound: true, fps: false, density: 'normal', warSpeed: 'yavas', aiWars: false, nato: true, gfx: 'auto' }, (() => { try { return JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { return {}; } })());
   if (!STYLES[settings.style]) settings.style = 'uydu';
   const WSPD = { cokyavas: 0.2, yavas: 0.45, normal: 1, hizli: 2 };
   if (!WSPD[settings.warSpeed]) settings.warSpeed = 'yavas';
@@ -116,6 +146,8 @@
     if (a && (a === b || a === c || a === d)) v = a; else if (b && (b === c || b === d)) v = b; else if (c && c === d) v = c;
     cellC[cy * GW + cx] = v - 1;
   }
+  const mtnCell = new Float32Array(GN);
+  for (let c = 0; c < GN; c++) if (cellC[c] >= 0) mtnCell[c] = mountainAt(latOf(((c / GW) | 0) * CS + 1), lonOf((c % GW) * CS + 1));
   const coastCell = new Uint8Array(GN);
   for (let i = 0; i < GN; i++) {
     if (cellC[i] < 0) continue;
@@ -137,7 +169,8 @@
     for (let y = H - 2; y >= 0; y--) for (let x = W - 2; x > 0; x--) { const i = y * W + x; if (dist[i]) dist[i] = Math.min(dist[i], dist[i + 1] + 3, dist[i + W] + 3, dist[i + W + 1] + 4, dist[i + W - 1] + 4); }
     // yükselti
     const h = new Float32Array(N);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (dist[i] < 6) h[i] = nz(x / 48, y / 48, 5); }
+    const mtnPix = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) { const la = latOf(y + 0.5); for (let x = 0; x < W; x++) { const i = y * W + x; if (dist[i] < 6) { const mm = mountainAt(la, lonOf(x + 0.5)); mtnPix[i] = mm; h[i] = 0.5 + (nz(x / 48, y / 48, 5) - 0.5) * (0.35 + 1.8 * mm) + mm * 0.12; } } }
     const DRY = [[23, 10, 9, 25, 1], [23, 47, 8, 12, 1], [32, 60, 6, 12, 0.85], [27, 71, 4, 5, 0.7], [41, 95, 5, 18, 0.9], [46, 62, 6, 16, 0.55], [33, -112, 6, 8, 0.8], [28, -105, 5, 6, 0.6],
       [-23, -69, 7, 3, 0.9], [-45, -69, 6, 4, 0.5], [-24, 20, 6, 7, 0.75], [-25, 133, 9, 17, 0.9], [8, 46, 5, 6, 0.6], [17, 0, 5, 25, 0.6]];
     const greenIdx = WD.c.findIndex((c) => c[1] === 'GL') + 1;
@@ -163,11 +196,11 @@
           r = lerp(gr[0], 206, dry); g = lerp(gr[1], 176, dry); b = lerp(gr[2], 124, dry);
           if (alat > 60) { const t = clamp((alat - 60) / 14, 0, 1); r = lerp(r, 170, t); g = lerp(g, 172, t); b = lerp(b, 160, t); }
           if (alat > 72 || pixC[i] === greenIdx) { r = 228; g = 234; b = 240; }
-          const hh = h[i], mt = clamp((hh - 0.56) * 4, 0, 1);
-          r = lerp(r, 128, mt * 0.6); g = lerp(g, 110, mt * 0.6); b = lerp(b, 88, mt * 0.6);
-          if (hh > 0.7 && alat > 25) { const t = clamp((hh - 0.7) * 8, 0, 1); r = lerp(r, 235, t); g = lerp(g, 235, t); b = lerp(b, 238, t); }
+          const hh = h[i], mm = mtnPix[i], mt = clamp(mm * 1.1 - 0.1 + (hh - 0.5) * 0.8 * mm, 0, 1);
+          r = lerp(r, 132, mt * 0.65); g = lerp(g, 114, mt * 0.65); b = lerp(b, 92, mt * 0.65);
+          if (mm > 0.55 && hh > 0.62 && alat > 22) { const t = clamp((hh - 0.7) * 8, 0, 1); r = lerp(r, 235, t); g = lerp(g, 235, t); b = lerp(b, 238, t); }
           const sh = x > 0 && y > 0 && x < W - 1 && y < H - 1 ? (h[i - W - 1] - h[i + W + 1]) * 7 : 0;
-          const k = 1 + clamp(sh, -0.35, 0.35);
+          const k = 1 + clamp(sh * (0.6 + mtnPix[i] * 1.2), -0.45, 0.45);
           r *= k; g *= k; b *= k;
         }
         d[o] = clamp(r, 0, 255); d[o + 1] = clamp(g, 0, 255); d[o + 2] = clamp(b, 0, 255); d[o + 3] = 255;
@@ -236,6 +269,7 @@
       nat.startCells = nat.cells;
       const k = ARMY[nat.a2] != null ? ARMY[nat.a2] : clamp(Math.round(Math.sqrt(nat.cells) * 1.3), 3, 60);
       nat.base = nat.troops = Math.max(1000, k * 1000);
+      nat.reserve = nat.reserve0 = (RESERVE[nat.a2] != null ? RESERVE[nat.a2] : k * 0.3) * 1000;
       nat.money = 1000 + Math.round(nat.cells * 0.3);
     }
     G = {
@@ -306,6 +340,12 @@
     G.frontT = 0;
     addLog(`⚔️ ${nm(a)}, ${nm(b)} ülkesine savaş ilan etti!`, isP(a) || isP(b) ? 'war' : 'dim', a, b);
     if (isP(a) || isP(b)) { sfx('alert'); focusWar(w); }
+    // NATO 5. madde: üyeye saldırılırsa diğer üyeler savunmaya katılır
+    if (settings.nato && NATO.has(N[b].a2) && !NATO.has(N[a].a2)) {
+      const joined = [];
+      for (const nat of N) if (nat.alive && nat.id !== b && NATO.has(nat.a2) && !findWar(nat.id, a)) { if (declareWar(nat.id, a, true)) joined.push(nat.name); }
+      if (joined.length) addLog(`🛡️ NATO 5. madde! ${N[b].name} için ${joined.length} ülke ${N[a].name}'e karşı savaşa girdi.`, 'war', b, a);
+    }
     if (!chain) {
       for (let c = 0; c < G.n; c++) {
         if (c === a || c === b || !N[c].alive) continue;
@@ -347,7 +387,13 @@
       }
     }
     for (const nat of N) nat.frontLen = 0;
-    for (const w of G.wars) { const F = w.fa.length / 2; N[w.a].frontLen += F; N[w.b].frontLen += F; w.shipsA = shipsFor(w.fa); w.shipsB = shipsFor(w.fb); }
+    for (const w of G.wars) {
+      const F = w.fa.length / 2; N[w.a].frontLen += F; N[w.b].frontLen += F; w.shipsA = shipsFor(w.fa); w.shipsB = shipsFor(w.fb);
+      // cephedeki ortalama dağlık: A'nın saldırdığı (B'nin) hücreler ve tersi
+      let ma = 0, mb = 0; const st = Math.max(2, ((w.fa.length / 80) | 0) * 2);
+      let n = 0; for (let k = 0; k < w.fa.length; k += st) { ma += mtnCell[w.fa[k + 1]]; mb += mtnCell[w.fa[k]]; n++; }
+      w.mtA = n ? ma / n : 0; w.mtB = n ? mb / n : 0;
+    }
   }
   function shipsFor(list) {
     const out = [];
@@ -376,16 +422,17 @@
     const SB = B.troops * qual(B) * shB * B.morale * (w.shipsB.length ? 1.1 : 1) * (w.stB === 'def' ? 0.8 : 1);
     const rnd = 0.8 + Math.random() * 0.4;
     const gm = Math.sqrt((SA + 1) * (SB + 1)), rq = Math.pow((SA + 1) / (SB + 1), 0.35);
-    let lossA = KILL * gm / rq * dd * rnd * (w.stA === 'def' ? 0.65 : 1) * (w.stB === 'def' ? 0.85 : 1);
-    let lossB = KILL * gm * rq * dd * rnd * (w.stB === 'def' ? 0.65 : 1) * (w.stA === 'def' ? 0.85 : 1);
+    const mA = w.mtA || 0, mB = w.mtB || 0; // dağda saldıran çok kayıp verir, savunan korunur
+    let lossA = KILL * gm / rq * dd * rnd * (w.stA === 'def' ? 0.65 : 1) * (w.stB === 'def' ? 0.85 : 1) * (1 + mA * 0.9) / (1 + mB * 0.6);
+    let lossB = KILL * gm * rq * dd * rnd * (w.stB === 'def' ? 0.65 : 1) * (w.stA === 'def' ? 0.85 : 1) * (1 + mB * 0.9) / (1 + mA * 0.6);
     lossA = Math.min(lossA, A.troops * shA); lossB = Math.min(lossB, B.troops * shB);
     A.troops -= lossA; B.troops -= lossB; A.cas += lossA; B.cas += lossB; w.casA += lossA; w.casB += lossB;
     const ratio = (SA + 1) / (SB + 1);
     const sF = Math.sqrt(F) * 0.7 + F * 0.02;
     if (w.tgtA >= 0 && owner[w.tgtA] !== w.b) targetDone(w, 'A');
     if (w.tgtB >= 0 && owner[w.tgtB] !== w.a) targetDone(w, 'B');
-    const rateA = w.stA === 'def' ? 0 : sF * clamp((ratio - 0.9) * 0.25, 0, 0.5) * (w.tgtA >= 0 ? 1.3 : 1);
-    const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9) * 0.25, 0, 0.5) * (w.tgtB >= 0 ? 1.3 : 1);
+    const rateA = w.stA === 'def' ? 0 : sF * clamp((ratio - 0.9 - mA * 0.5) * 0.25, 0, 0.5) * (w.tgtA >= 0 ? 1.3 : 1) / (1 + mA * 1.5);
+    const rateB = w.stB === 'def' ? 0 : sF * clamp((1 / ratio - 0.9 - mB * 0.5) * 0.25, 0, 0.5) * (w.tgtB >= 0 ? 1.3 : 1) / (1 + mB * 1.5);
     w.progA += rateA * dd; w.progB += rateB * dd;
     let guard = 0;
     if (!w.nTokA) while (w.progA >= 1 && guard++ < 60) { w.progA -= 1; takeFrom(w.fa, w.a, w.b, w.tgtA); }
@@ -499,7 +546,7 @@
       if (G.sandbox && isP(nat.id)) { nat.money = 999999; nat.mslCd = 0; }
       if (nat.mslCd > 0) nat.mslCd--;
       // seferberlik: savaşta yedekler katılır
-      if (G.god) { }
+      if (G.god) { if (atWar && nat.reserve > 0) { const m = Math.min(nat.reserve, Math.max(200, nat.reserve0 * 0.012)); nat.reserve -= m; nat.troops += m; } }
       else if (atWar && nat.troops < nat.base * 1.6) nat.troops += nat.base * 0.004;
       if (!atWar && nat.morale < 1) nat.morale = Math.min(1, nat.morale + 0.01);
       if (Math.abs(nat.cells - nat.labelCells) > Math.max(2, nat.labelCells * 0.03)) queueLabel(nat.id);
@@ -536,7 +583,7 @@
       const mine = w.a === nat.id ? 'stA' : 'stB', tk = w.a === nat.id ? 'tgtA' : 'tgtB';
       if (w[tk] < 0) { const cc = N[other].capCell; w[tk] = cc >= 0 && owner[cc] === other ? cc : randomOwnCell(N[other]); }
       w[mine] = nat.troops < N[other].troops * 0.5 ? 'def' : 'off';
-      if (nat.mslCd === 0 && nat.money > 1500 && Math.random() < 0.06) {
+      if (nat.mslCd === 0 && (G.god ? Math.random() < 2 * (MISSILE[nat.a2] || 0.02) : nat.money > 1500 && Math.random() < 0.06)) {
         const list = w.a === nat.id ? w.fa : w.fb;
         if (list.length) { const k = ((Math.random() * list.length) / 2 | 0) * 2; launchMissile(nat.id, list[k + 1]); }
       }
@@ -560,6 +607,7 @@
   function launchMissile(o, targetCell) {
     const nat = N[o];
     if (nat.capCell < 0) return false;
+    if (G.god) nat.mslCd = 4;
     if (!G.god && !(G.sandbox && isP(o))) { if (nat.money < MISSILE_COST || nat.mslCd > 0) return false; nat.money -= MISSILE_COST; nat.mslCd = 25; }
     let m = missiles.find((x) => !x.on); if (!m) { m = {}; missiles.push(m); }
     const sx = cellX(nat.capCell), sy = cellY(nat.capCell), tx = cellX(targetCell), ty = cellY(targetCell);
@@ -577,7 +625,7 @@
         m.on = false;
         const t = owner[m.cell];
         explode(m.tx, m.ty, 2.2);
-        if (t >= 0 && t !== m.owner) { const k = Math.min(N[t].troops * 0.04, 25000); N[t].troops -= k; N[t].cas += k; const w = findWar(m.owner, t); if (w) { if (w.a === t) w.casA += k; else w.casB += k; } }
+        if (t >= 0 && t !== m.owner) { const k = G.god ? Math.min(N[t].troops * 0.002, 1500) : Math.min(N[t].troops * 0.04, 25000); if (G.god) N[t].morale = Math.max(0.7, N[t].morale - 0.002); N[t].troops -= k; N[t].cas += k; const w = findWar(m.owner, t); if (w) { if (w.a === t) w.casA += k; else w.casB += k; } }
         if (isP(t) || isP(m.owner)) { sfx('bigboom'); shake = 10; vibrate(80); }
       }
     }
@@ -686,7 +734,7 @@
     const idx = []; for (let i = 0; i < capBuf.length; i += 2) idx.push(i);
     idx.sort((p, q) => capBuf[p] - capBuf[q]);
     let got = 0;
-    for (const i of idx) { if (w[key] < 1 || got >= 2) break; if (owner[capBuf[i + 1]] !== en) continue; w[key] -= 1; got++; capture(capBuf[i + 1], me); if (!N[en].alive) break; }
+    for (const i of idx) { const cost = 1 + mtnCell[capBuf[i + 1]] * 1.5; if (w[key] < cost || got >= 2) break; if (owner[capBuf[i + 1]] !== en) continue; w[key] -= cost; got++; capture(capBuf[i + 1], me); if (!N[en].alive) break; }
     return w[key] >= 0;
   }
   function moveTokens(dt, running) {
@@ -1115,7 +1163,7 @@ void main(){
 
   // ---------- çizim ----------
   const cv = $('#map');
-  const ctx = cv.getContext('2d', GL_ON ? { alpha: true } : { alpha: false, desynchronized: true });
+  const ctx = cv.getContext('2d', { alpha: true }); // üst katman saydam olmalı (altında harita var)
   let DPR = 1, VW = 0, VH = 0;
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); VW = window.innerWidth; VH = window.innerHeight;
@@ -1420,7 +1468,9 @@ void main(){
     }
     if (G.god) {
       h = h.replace(/<div class="sec">Savaşlar<\/div>[\s\S]*$/, '');
-      h += `<div class="pw">⚔️ Savaş gücü <b>${num(nat.troops)}</b> (gerçek asker sayısı)</div>`;
+      const ms = MISSILE[nat.a2] || 0.02;
+      h += `<div class="pw">🪖 Yedek/milis <b>${num(nat.reserve)}</b> · ✈️ Hava gücü & teknoloji <b>×${qual(nat).toFixed(2)}</b></div>`;
+      h += `<div class="pw">🚀 Füze gücü <b>${ms >= 0.3 ? 'Çok yüksek' : ms >= 0.15 ? 'Yüksek' : ms >= 0.08 ? 'Orta' : 'Düşük'}</b>${NATO.has(nat.a2) ? ' · 🛡️ <b>NATO üyesi</b>' : ''} · ⚔️ Savaş gücü <b>${num(nat.troops * qual(nat) * nat.morale)}</b></div>`;
       if (wars.length) {
         h += '<div class="sec">Savaşlar</div>';
         for (const w of wars) {
@@ -1565,6 +1615,7 @@ void main(){
       ${row('Harita stili', 'style', Object.entries(STYLES))}
       ${row('Savaş hızı', 'warSpeed', [['cokyavas', 'Çok yavaş'], ['yavas', 'Yavaş'], ['normal', 'Normal'], ['hizli', 'Hızlı']])}
       ${row('Ülkeler kendi savaş açsın', 'aiWars', [[false, 'Hayır'], [true, 'Evet']])}
+      ${row('NATO 5. madde (üyeler yardıma gelsin)', 'nato', [[true, 'Açık'], [false, 'Kapalı']])}
       ${row('Bayrak yoğunluğu', 'density', [['low', 'Az'], ['normal', 'Normal'], ['high', 'Çok']])}
       ${row('Harita çizimi', 'gfx', [['auto', 'Otomatik'], ['webgl', 'Pürüzsüz (WebGL)'], ['2d', 'Hızlı (eski)']])}
       ${row('Ses', 'sound', [[true, 'Açık'], [false, 'Kapalı']])}
@@ -1575,7 +1626,7 @@ void main(){
     showModal(`<h2>Nasıl Oynanır</h2><div class="help">
       <p><b>Harita:</b> Gerçek dünya haritası küçük kare hücrelerden oluşur. Savaşta cephe hücre hücre ilerler; ele geçirilen topraklar saldıranın rengine boyanır ve beyaz çizgiyle ayrılır.</p>
       <p><b>Ordular:</b> Her ülkenin gerçeğe yakın bir asker sayısı vardır. Askerler cephede ülkenin bayraklarıyla gösterilir, ordu büyüklüğü haritada büyük sayılarla yazar (kırmızı: senin tarafın, mavi: düşman).</p>
-      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Barış ve ilhak yok: savaş, bir taraf son toprağını kaybedip haritadan silinene kadar sürer. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke kendi gerçek asker sayısıyla savaşır; savaş gücü asker sayısına eşittir ve değiştirilemez. Askerler yalnızca savaşta kayıp verdikçe azalır.</p>
+      <p><b>Savaştır:</b> İstediğin ülkeye dokun, "⚔️ Savaş Başlat"a bas, sonra saldırılacak ülkeye dokun. Dilediğin kadar savaş başlatabilirsin. Barış ve ilhak yok: savaş, bir taraf son toprağını kaybedip haritadan silinene kadar sürer. Savaş sırasında düşman toprağına dokunarak seçili ülkenin askerlerine hedef ver. Kara sınırı yoksa ordu denizden çıkarma yapar.</p><p><b>Gerçek güç:</b> Her ülke gerçek asker sayısıyla başlar. Savaş gücü = asker × hava gücü/teknoloji çarpanı × moral. Savaşta gerçek yedek ve milis askerleri yavaş yavaş orduya katılır. Füze stoğu büyük ülkeler (İran, Rusya, ABD, Çin…) sık füze atar. NATO üyesine saldırılırsa diğer üyeler savaşa girer. Gerçek dağlarda (Kafkaslar, Zagros, Doğu Anadolu, Himalaya, Alpler…) saldırmak çok zordur; savunan az, saldıran çok kayıp verir.</p>
       <p><b>Şehirler:</b> Şehirler düşünce haritada "ele geçirildi" yazar. Başkent düşerse moral %30 düşer. Askeri biten ya da toprağının çoğunu kaybeden ülke teslim olur ve ilhak edilir.</p>
       <p><b>Ekonomi:</b> Topraklar ve şehirler gelir getirir, askerlerin bakım masrafı vardır. Parayla asker toplayabilir ve 🚀 füze atabilirsin.</p>
       <p><b>Kontroller:</b> Sürükle: kaydır · İki parmak / tekerlek: yakınlaştır · Masaüstünde Boşluk: duraklat, 1-4: hız.</p></div>
@@ -1826,7 +1877,7 @@ void main(){
   document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); last = performance.now(); });
   window.addEventListener('pagehide', () => autosave());
 
-  window.SF = { get G() { return G; }, get N() { return N; }, startGame, choosePlayer, closeModal, declareWar, select, get cam() { return cam; }, owner: () => owner, cellX, cellY, setSpeed: (s) => { G.speed = s; } };
+  window.SF = { get G() { return G; }, get N() { return N; }, startGame, choosePlayer, closeModal, declareWar, select, get cam() { return cam; }, owner: () => owner, cellX, cellY, setSpeed: (s) => { G.speed = s; }, settings };
 
   document.body.dataset.theme = settings.style === 'gece' ? 'gece' : 'klasik';
   $('#fps').className = settings.fps ? '' : 'hidden';

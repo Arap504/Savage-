@@ -1,5 +1,12 @@
 ## v2.0 — Modern Cephe (varsayılan mod)
 
+**Gerçek dünya etkenleri (v2.1):**
+- ✈️ Hava gücü ve teknoloji, savaş gücünü çarpan olarak etkiler. Görünen asker sayısı gerçek kalır.
+- 🪖 Yedek askerler ve milisler, savaş sürdükçe yavaş yavaş orduya katılır.
+- 🚀 Füze stoğu büyük olan ülkeler (İran, Rusya, ABD, Çin, Kuzey Kore…) daha sık füze atar.
+- 🛡️ NATO 5. madde: bir NATO üyesine saldırılırsa diğer üyeler savaşa girer. Bu kural ayarlardan kapatılabilir.
+- ⛰️ Gerçek dağ sıraları haritada görünür ve saldırıyı yavaşlatır. Dağda saldıran çok kayıp verir, savunan korunur. Bu sıralar arasında Kafkaslar, Zagros, Doğu Anadolu, Himalaya, Alpler ve And Dağları var.
+
 - Gerçek dünya haritası küçük kare hücrelere bölünür; savaşta cephe hücre hücre ilerler, işgal edilen topraklar saldıranın rengine boyanır.
 - Uydu görünümlü arazi (çöl, orman, kar, dağ gölgesi); harita stili seçilebilir: Uydu / Siyasi / Gece.
 - Büyük kıvrımlı ülke adları, şehirler ve "… ele geçirildi" etiketleri.
